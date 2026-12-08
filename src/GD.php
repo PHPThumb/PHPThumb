@@ -1418,8 +1418,6 @@ class GD extends PHPThumb
 		{
 			if (imagefilter($target, IMG_FILTER_GAUSSIAN_BLUR) === false)
 			{
-				imagedestroy($target);
-
 				throw new RuntimeException('GD: shadow blur failed');
 			}
 		}
@@ -1446,8 +1444,6 @@ class GD extends PHPThumb
 
 			imagealphablending($this->old_image, $blending);
 			imagesavealpha($this->old_image, $save_alpha);
-
-			imagedestroy($target);
 	}
 
 	/**
