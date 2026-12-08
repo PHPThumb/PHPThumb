@@ -15,178 +15,218 @@ class GDOutputTest extends TestCase
 		$this->thumb = new GD(__DIR__ . '/../../resources/test.jpg');
 	}
 
-	public function testSaveJpeg(): void
+	public function test_save_jpeg(): void
 	{
-		$tempFile = __DIR__ . '/../../resources/gd_output.jpg';
+		$temp_file = __DIR__ . '/../../resources/gd_output.jpg';
 
-		try {
-			$this->thumb->save($tempFile);
+		try
+		{
+			$this->thumb->save($temp_file);
 
-			self::assertFileExists($tempFile);
+			self::assertFileExists($temp_file);
 
-			$info = getimagesize($tempFile);
+			$info = getimagesize($temp_file);
+
+			self::assertNotFalse($info);
 			self::assertSame(IMAGETYPE_JPEG, $info[2]);
 			self::assertSame(500, $info[0]);
 			self::assertSame(375, $info[1]);
-		} finally {
-			if (is_file($tempFile)) {
-				unlink($tempFile);
+		}
+		finally
+		{
+			if (is_file($temp_file))
+			{
+				unlink($temp_file);
 			}
 		}
 	}
 
-	public function testSavePng(): void
+	public function test_save_png(): void
 	{
-		$tempFile = __DIR__ . '/../../resources/gd_output.png';
+		$temp_file = __DIR__ . '/../../resources/gd_output.png';
 
-		try {
-			$this->thumb->save($tempFile, 'PNG');
+		try
+		{
+			$this->thumb->save($temp_file, 'PNG');
 
-			self::assertFileExists($tempFile);
+			self::assertFileExists($temp_file);
 
-			$info = getimagesize($tempFile);
+			$info = getimagesize($temp_file);
+
+			self::assertNotFalse($info);
 			self::assertSame(IMAGETYPE_PNG, $info[2]);
-		} finally {
-			if (is_file($tempFile)) {
-				unlink($tempFile);
+		}
+		finally
+		{
+			if (is_file($temp_file))
+			{
+				unlink($temp_file);
 			}
 		}
 	}
 
-	public function testSaveWebp(): void
+	public function test_save_webp(): void
 	{
-		if (!function_exists('imagewebp')) {
+		if (!function_exists('imagewebp'))
+		{
 			$this->markTestSkipped('ext-gd was built without WebP support');
 		}
 
-		$tempFile = __DIR__ . '/../../resources/gd_output.webp';
+		$temp_file = __DIR__ . '/../../resources/gd_output.webp';
 
-		try {
-			$this->thumb->save($tempFile, 'WEBP');
+		try
+		{
+			$this->thumb->save($temp_file, 'WEBP');
 
-			self::assertFileExists($tempFile);
+			self::assertFileExists($temp_file);
 
-			$info = getimagesize($tempFile);
+			$info = getimagesize($temp_file);
+
+			self::assertNotFalse($info);
 			self::assertSame(IMAGETYPE_WEBP, $info[2]);
-		} finally {
-			if (is_file($tempFile)) {
-				unlink($tempFile);
+		}
+		finally
+		{
+			if (is_file($temp_file))
+			{
+				unlink($temp_file);
 			}
 		}
 	}
 
-	public function testSaveGif(): void
+	public function test_save_gif(): void
 	{
-		$tempFile = __DIR__ . '/../../resources/gd_output.gif';
+		$temp_file = __DIR__ . '/../../resources/gd_output.gif';
 
-		try {
-			$this->thumb->save($tempFile, 'GIF');
+		try
+		{
+			$this->thumb->save($temp_file, 'GIF');
 
-			self::assertFileExists($tempFile);
+			self::assertFileExists($temp_file);
 
-			$info = getimagesize($tempFile);
+			$info = getimagesize($temp_file);
+
+			self::assertNotFalse($info);
 			self::assertSame(IMAGETYPE_GIF, $info[2]);
-		} finally {
-			if (is_file($tempFile)) {
-				unlink($tempFile);
+		}
+		finally
+		{
+			if (is_file($temp_file))
+			{
+				unlink($temp_file);
 			}
 		}
 	}
 
-	public function testSaveRejectsAnUnknownFormat(): void
+	public function test_save_rejects_an_unknown_format(): void
 	{
 		$this->expectException(InvalidArgumentException::class);
 		$this->thumb->save(__DIR__ . '/../../resources/gd_output.tga', 'TGA');
 	}
 
-	public function testSaveUnwritableDirectory(): void
+	public function test_save_unwritable_directory(): void
 	{
 		$this->expectException(RuntimeException::class);
 		$this->thumb->save('/this/path/does/not/exist/output.jpg');
 	}
 
-	public function testSavePreservesTheSourceFormatByDefault(): void
+	public function test_save_preserves_the_source_format_by_default(): void
 	{
-		$tempFile = __DIR__ . '/../../resources/gd_preserve.jpg';
+		$temp_file = __DIR__ . '/../../resources/gd_preserve.jpg';
 
-		try {
-			$this->thumb->save($tempFile);
+		try
+		{
+			$this->thumb->save($temp_file);
 
-			$reloaded = new GD($tempFile);
+			$reloaded = new GD($temp_file);
 			self::assertSame('JPEG', $reloaded->getFormat());
 			self::assertSame(500, $reloaded->getCurrentDimensions()['width']);
-		} finally {
-			if (is_file($tempFile)) {
-				unlink($tempFile);
+		}
+		finally
+		{
+			if (is_file($temp_file))
+			{
+				unlink($temp_file);
 			}
 		}
 	}
 
-	public function testGetImageAsStringReturnsJpegBytes(): void
+	public function test_get_image_as_string_returns_jpeg_bytes(): void
 	{
 		$data = $this->thumb->getImageAsString();
 
-		self::assertIsString($data);
 		self::assertNotEmpty($data);
 		// JPEG starts with the magic bytes FF D8 FF
 		self::assertSame("\xFF\xD8\xFF", substr($data, 0, 3));
 	}
 
-	public function testShowWritesTheImageToTheOutputBuffer(): void
+	public function test_show_writes_the_image_to_the_output_buffer(): void
 	{
 		ob_start();
 		$this->thumb->show(true);
 		$output = ob_get_clean();
 
 		self::assertNotEmpty($output);
+		self::assertNotFalse($output);
 		self::assertSame("\xFF\xD8\xFF", substr($output, 0, 3));
 	}
 
-	public function testLowerQualityProducesASmallerJpeg(): void
+	public function test_lower_quality_produces_a_smaller_jpeg(): void
 	{
 		$low  = __DIR__ . '/../../resources/gd_quality_low.jpg';
 		$high = __DIR__ . '/../../resources/gd_quality_high.jpg';
 
-		try {
-			$thumbLow = new GD(__DIR__ . '/../../resources/test.jpg');
-			$thumbLow->setOptions(['jpegQuality' => 10]);
-			$thumbLow->save($low, 'JPEG');
+		try
+		{
+			$thumb_low = new GD(__DIR__ . '/../../resources/test.jpg');
+			$thumb_low->setOptions(['jpegQuality' => 10]);
+			$thumb_low->save($low, 'JPEG');
 
-			$thumbHigh = new GD(__DIR__ . '/../../resources/test.jpg');
-			$thumbHigh->setOptions(['jpegQuality' => 95]);
-			$thumbHigh->save($high, 'JPEG');
+			$thumb_high = new GD(__DIR__ . '/../../resources/test.jpg');
+			$thumb_high->setOptions(['jpegQuality' => 95]);
+			$thumb_high->save($high, 'JPEG');
 
 			self::assertLessThan(
 				filesize($high),
 				filesize($low),
 				'jpegQuality=10 must produce a smaller file than jpegQuality=95'
 				);
-		} finally {
-			foreach ([$low, $high] as $file) {
-				if (is_file($file)) {
+		}
+		finally
+		{
+			foreach ([$low, $high] as $file)
+			{
+				if (is_file($file))
+				{
 					unlink($file);
 				}
 			}
 		}
 	}
 
-	public function testQualityPresetOffFallsBackToTheCodecDefault(): void
+	public function test_quality_preset_off_falls_back_to_the_codec_default(): void
 	{
 		// 'off' maps to a null quality, which GD signals as -1 ("use the
 		// codec default"). The file must still be a valid JPEG.
-		$tempFile = __DIR__ . '/../../resources/gd_quality_off.jpg';
+		$temp_file = __DIR__ . '/../../resources/gd_quality_off.jpg';
 
-		try {
+		try
+		{
 			$this->thumb->setQualityPreset('off');
-			$this->thumb->save($tempFile, 'JPEG');
+			$this->thumb->save($temp_file, 'JPEG');
 
-			self::assertFileExists($tempFile);
+			self::assertFileExists($temp_file);
 
-			$info = getimagesize($tempFile);
+			$info = getimagesize($temp_file);
+
+			self::assertNotFalse($info);
 			self::assertSame(IMAGETYPE_JPEG, $info[2]);
-		} finally {
-			if (is_file($tempFile)) {
-				unlink($tempFile);
+		}
+		finally
+		{
+			if (is_file($temp_file))
+			{
+				unlink($temp_file);
 			}
 		}
 	}

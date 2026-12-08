@@ -21,40 +21,69 @@ use RuntimeException;
  * @license http://www.opensource.org/licenses/mit-license.php The MIT License
  */
 
+/**
+ * GD backend for PHPThumb.
+ *
+ * @phpstan-type TextShadow array{enabled: bool, color: mixed, offsetX: int, offsetY: int, blur: int}
+ * @phpstan-type TextStroke array{enabled: bool, color: mixed, width: int}
+ * @phpstan-type TextBackground array{enabled: bool, color: mixed, padding: int, alpha: int}
+ * @phpstan-type TextOptions array{
+ *     size: float,
+ *     color: mixed,
+ *     font: string|null,
+ *     angle: float,
+ *     offsetX: int,
+ *     offsetY: int,
+ *     align: string,
+ *     alpha: int,
+ *     lineHeight: float,
+ *     shadow: TextShadow,
+ *     stroke: TextStroke,
+ *     background: TextBackground
+ * }
+ * @phpstan-type Rgb array{r: int<0, 255>, g: int<0, 255>, b: int<0, 255>, a: int<0, 127>}
+ */
 class GD extends PHPThumb
 {
 	/**
 	 * The prior image (before manipulation)
-	 *
-	 * @var resource
 	 */
-	protected $old_image;
+	protected \GdImage $old_image;
 
 	/**
 	 * The working image (used during manipulation)
-	 *
-	 * @var resource
 	 */
-	protected $working_image;
+	protected \GdImage $working_image;
 
 	/**
 	 * The current dimensions of the image
+	 *
+	 * @var array{width: int, height: int}
 	 */
 	protected array $current_dimensions;
 
 	/**
 	 * The new, calculated dimensions of the image
+	 *
+	 * @var array{new_width: int, new_height: int}
 	 */
 	protected array $new_dimensions;
 
 	/**
-	 * The options for this class
+	 * Whether alpha blending is currently enabled on the working image.
 	 *
-	 * This array contains various options that determine the behavior in
-	 * various functions throughout the class.  Functions note which specific
-	 * option key / values are used in their documentation
+	 * GD 8.5 removed the ability to read the current blend mode back from
+	 * imagealphablending() — passing null is deprecated and now always
+	 * reports true — so the state is tracked here instead.
 	 */
-	protected array $options = [];
+	protected bool $alpha_blending = true;
+
+	/**
+	 * Whether the alpha channel is currently saved on the working image.
+	 *
+	 * @see self::$alpha_blending
+	 */
+	protected bool $save_alpha = false;
 
 	/**
 	 * The maximum width an image can be after resizing (in pixels)
@@ -86,6 +115,10 @@ class GD extends PHPThumb
 	protected bool $auto_oriented = false;
 
 	/**
+	 * @param string                $file_name The image to manipulate.
+	 * @param array<string, mixed>  $options   Backend-specific options.
+	 * @param list<PluginInterface> $plugins   Plugins to execute on show()/save().
+	 *
 	 * @throws Exception
 	 */
 	public function __construct(string $file_name, array $options = [], array $plugins = [])
@@ -100,10 +133,10 @@ class GD extends PHPThumb
 
 		parent::__construct($file_name, $options, $plugins);
 
-		$this->determineFormat();
-		$this->verifyFormatCompatibility();
+		$this->determine_format();
+		$this->verify_format_compatibility();
 
-		$this->old_image = $this->raw_image
+		$old_image = $this->raw_image
 			? imagecreatefromstring($this->file_name)
 			: match ($this->format) {
 				'AVIF'		=> imagecreatefromavif		($this->file_name),
@@ -111,13 +144,16 @@ class GD extends PHPThumb
 				'JPEG'		=> imagecreatefromjpeg		($this->file_name),
 				'PNG'		=> imagecreatefrompng		($this->file_name),
 				'WEBP'		=> imagecreatefromwebp		($this->file_name),
+				default		=> throw new Exception('Image format not supported: ' . $this->format),
 			};
 
-		if ($this->old_image === false)
+		if ($old_image === false)
 		{
 			// Could not decode image
 			throw new Exception('The image file is invalid, corrupted, or the required ' . $this->format . ' codec is not available in the GD library.');
 		}
+
+		$this->old_image = $old_image;
 
 		$this->current_dimensions = [
 			'width'		=> imagesx($this->old_image),
@@ -127,6 +163,8 @@ class GD extends PHPThumb
 
 	/**
 	 * Pad an image to desired dimensions. Moves the image into the center and fills the rest with $color.
+	 *
+	 * @param array<int|string, int|string|float> $color The fill colour as [r, g, b].
 	 */
 	public function pad(int $width, int $height, array $color = [255, 255, 255]): GD
 	{
@@ -137,15 +175,21 @@ class GD extends PHPThumb
 		}
 
 		// create the working image
-		$this->working_image = imagecreatetruecolor($width, $height);
+		$this->working_image = $this->create_canvas($width, $height);
 
 		// create the fill color
+		$rgb = $this->parse_color($color);
 		$fill_color = imagecolorallocate(
 			$this->working_image,
-			$color[0],
-			$color[1],
-			$color[2]
+			$rgb['r'],
+			$rgb['g'],
+			$rgb['b']
 			);
+
+		if ($fill_color === false)
+		{
+			throw new RuntimeException('GD: failed to allocate fill color for pad()');
+		}
 
 		// fill our working image with the fill color
 		imagefill(
@@ -190,7 +234,7 @@ class GD extends PHPThumb
 	 * passing a [r, g, b, a] array; hex strings are always opaque).
 	 *
 	 * @param int $thickness Frame thickness in pixels (positive integer).
-	 * @param array|string $color Either a hex string ('#FF8800' / '#f80' / 'FF8800')
+	 * @param array<int|string, int|string|float>|string $color Either a hex string ('#FF8800' / '#f80' / 'FF8800')
 	 *                            or an [r, g, b] (or [r, g, b, a] 0-255) array.
 	 * @return $this
 	 *
@@ -210,7 +254,7 @@ class GD extends PHPThumb
 			return $this; // no-op
 		}
 
-		$rgb = $this->parseColor($color);
+		$rgb = $this->parse_color($color);
 
 		$current_width  = $this->current_dimensions['width'];
 		$current_height = $this->current_dimensions['height'];
@@ -219,12 +263,7 @@ class GD extends PHPThumb
 		$new_height = $current_height + 2 * $thickness;
 
 		// Build the new canvas, filled with the border color.
-		$this->working_image = imagecreatetruecolor($new_width, $new_height);
-
-		if ($this->working_image === false)
-		{
-			throw new RuntimeException('GD: failed to create canvas for border()');
-		}
+		$this->working_image = $this->create_canvas($new_width, $new_height);
 
 		$border_color = imagecolorallocate(
 			$this->working_image,
@@ -251,6 +290,8 @@ class GD extends PHPThumb
 		{
 			imagealphablending($this->working_image, false);
 			imagesavealpha($this->working_image, true);
+			$this->alpha_blending = false;
+			$this->save_alpha = true;
 		}
 
 		// Paste the original image into the center.
@@ -278,25 +319,30 @@ class GD extends PHPThumb
 	 * imagecolorallocate(). Accepts either a hex string or a 3- or 4-element
 	 * [r, g, b[, a]] array. Alpha (if provided) is clamped to [0, 127] for GD.
 	 *
-	 * @param array|string $color
-	 * @return array{r: int, g: int, b: int, a: int}
+	 * @param mixed $color A hex string, or an [r, g, b[, a]] array.
+	 * @return Rgb
+	 *
+	 * @throws InvalidArgumentException For an unusable colour value.
 	 */
-	protected function parseColor(array|string $color): array
+	protected function parse_color(mixed $color): array
 	{
 		if (is_array($color))
 		{
-			$count = count($color);
+			$components = array_values($color);
+			$count = count($components);
+
 			if ($count !== 3 && $count !== 4)
 			{
 				throw new InvalidArgumentException(
 					'border() color array must have 3 (RGB) or 4 (RGBA) elements, got: ' . $count
 					);
 			}
+
 			return [
-				'r' => max(0, min(255, (int) $color[0])),
-				'g' => max(0, min(255, (int) $color[1])),
-				'b' => max(0, min(255, (int) $color[2])),
-				'a' => isset($color[3]) ? max(0, min(127, (int) $color[3])) : 0,
+				'r' => $this->clamp_color_channel($components[0]),
+				'g' => $this->clamp_color_channel($components[1]),
+				'b' => $this->clamp_color_channel($components[2]),
+				'a' => $count === 4 ? $this->clamp_alpha_channel($components[3]) : 0,
 			];
 		}
 
@@ -335,11 +381,55 @@ class GD extends PHPThumb
 		}
 
 		return [
-			'r' => hexdec(substr($hex, 0, 2)),
-			'g' => hexdec(substr($hex, 2, 2)),
-			'b' => hexdec(substr($hex, 4, 2)),
-			'a' => strlen($hex) === 8 ? (int) round(hexdec(substr($hex, 6, 2)) * 127 / 255) : 0,
+			'r' => $this->clamp_color_channel(hexdec(substr($hex, 0, 2))),
+			'g' => $this->clamp_color_channel(hexdec(substr($hex, 2, 2))),
+			'b' => $this->clamp_color_channel(hexdec(substr($hex, 4, 2))),
+			'a' => strlen($hex) === 8
+				? $this->clamp_alpha_channel(round(hexdec(substr($hex, 6, 2)) * 127 / 255))
+				: 0,
 		];
+	}
+
+	/**
+	 * Clamps an arbitrary value to a valid 0-127 alpha channel.
+	 *
+	 * @return int<0, 127>
+	 */
+	protected function clamp_alpha_channel(mixed $value): int
+	{
+		return max(0, min(127, $this->to_integer($value)));
+	}
+
+	/**
+	 * Creates a true-color canvas.
+	 *
+	 * GD refuses to allocate a canvas with a non-positive dimension, so the
+	 * size is validated up front and a failure is reported as a
+	 * RuntimeException rather than a ValueError from the extension.
+	 *
+	 * @throws RuntimeException If GD cannot allocate the canvas.
+	 */
+	protected function create_canvas(int $width, int $height): \GdImage
+	{
+		if ($width < 1 || $height < 1)
+		{
+			throw new InvalidArgumentException(
+				'GD: canvas dimensions must be positive, got: ' . $width . 'x' . $height
+				);
+		}
+
+		$canvas = imagecreatetruecolor($width, $height);
+
+		if ($canvas === false)
+		{
+			throw new RuntimeException('GD: failed to create canvas');
+		}
+
+		// A freshly allocated canvas uses GD's default alpha state.
+		$this->alpha_blending = true;
+		$this->save_alpha = false;
+
+		return $canvas;
 	}
 
 	/**
@@ -392,9 +482,9 @@ class GD extends PHPThumb
 	 *  - stroke    (array)  ['enabled' => bool, 'color', 'width']
 	 *  - background(array)  ['enabled' => bool, 'color', 'padding', 'alpha']
 	 *
-	 * @param string $text     The text to render. Multi-line via "\n" supported.
-	 * @param string $position Anchor keyword (see above).
-	 * @param array  $options  See above.
+	 * @param string                $text     The text to render. Multi-line via "\n" supported.
+	 * @param string                $position Anchor keyword (see above).
+	 * @param array<string, mixed>  $options  See above.
 	 * @return $this
 	 *
 	 * @throws InvalidArgumentException For unknown position strings, bad color
@@ -411,14 +501,14 @@ class GD extends PHPThumb
 			return $this; // no-op
 		}
 
-		$cfg = $this->resolveTextOptions($options);
-		$anchor = $this->resolveTextAnchor($position);
+		$cfg = $this->resolve_text_options($options);
+		$anchor = $this->resolve_text_anchor($position);
 
 		$current_width  = $this->current_dimensions['width'];
 		$current_height = $this->current_dimensions['height'];
 
 		// -----------------------------------------------------------------
-		// Font resolution. Mirrors Imagick::resolveFont() so the two
+		// Font resolution. Mirrors Imagick::resolve_font() so the two
 		// backends accept the same font arguments and produce the same
 		// default behavior. The user-facing impact:
 		//
@@ -429,7 +519,7 @@ class GD extends PHPThumb
 		//   - Bad paths still fall back, but with a loud E_USER_WARNING
 		//     so users stop wondering why their shadow option is ignored.
 		// -----------------------------------------------------------------
-		$ttf_path = $this->resolveGdFont($cfg['font']);
+		$ttf_path = $this->resolve_gd_font($cfg['font']);
 
 		if ($ttf_path !== null && !function_exists('imagettftext'))
 		{
@@ -446,7 +536,7 @@ class GD extends PHPThumb
 			$ttf_path = null;
 		}
 		// Note: the "bad font path" warning is now emitted inside
-		// resolveGdFont() itself, so it fires regardless of whether
+		// resolve_gd_font() itself, so it fires regardless of whether
 		// fontconfig or the path scan ultimately succeeds. No need
 		// to duplicate it here.
 
@@ -465,13 +555,10 @@ class GD extends PHPThumb
 			foreach ($lines as $line)
 			{
 				// ---- Width & visual height at the requested angle ----
-				$box = imagettfbbox($cfg['size'], $cfg['angle'], $ttf_path, $line);
-				if ($box === false)
-				{
-					throw new RuntimeException(
-						'GD imagettfbbox() failed for font: ' . $ttf_path
-						);
-				}
+				$box = $this->normalize_text_bbox(
+					imagettfbbox($cfg['size'], $cfg['angle'], $ttf_path, $line),
+					'GD imagettfbbox() failed for font: ' . $ttf_path
+					);
 
 				// imagettfbbox returns 4 corner pairs in CCW order:
 				// (lower-left, lower-right, upper-right, upper-left).
@@ -505,13 +592,10 @@ class GD extends PHPThumb
 			//   abs(min(box[5], box[7]))  → ascender (positive pixels)
 			//   max(box[1], box[3])        → descender (positive pixels)
 			$probe = 'Hgjpqy0123456789';
-			$probe_box = imagettfbbox($cfg['size'], 0, $ttf_path, $probe);
-			if ($probe_box === false)
-			{
-				throw new RuntimeException(
-					'GD imagettfbbox() failed for font probe: ' . $ttf_path
-					);
-			}
+			$probe_box = $this->normalize_text_bbox(
+				imagettfbbox($cfg['size'], 0, $ttf_path, $probe),
+				'GD imagettfbbox() failed for font probe: ' . $ttf_path
+				);
 			$font_ascender  = (int) abs(min($probe_box[5], $probe_box[7]));
 			$font_descender = (int) max($probe_box[1], $probe_box[3]);
 
@@ -526,8 +610,8 @@ class GD extends PHPThumb
 			//
 			// Using max() guarantees no overlap regardless of which
 			// one is larger. Either bound is independently safe.
-			$multiplier = (isset($cfg['lineHeight']) && $cfg['lineHeight'] > 0)
-			? (float) $cfg['lineHeight']
+			$multiplier = $cfg['lineHeight'] > 0
+			? $cfg['lineHeight']
 			: 1.3;
 
 			// When stroke is enabled, EACH stroked line expands by
@@ -554,7 +638,7 @@ class GD extends PHPThumb
 			$block_width  = $max_line_width;
 			$block_height = $max_line_visual_height + max(0, ($num_lines - 1) * $line_height);
 
-			[$block_x, $block_y] = $this->computeTextTopLeft(
+			[$block_x, $block_y] = $this->compute_text_top_left(
 				$anchor, $cfg['offsetX'], $cfg['offsetY'],
 				$current_width, $current_height,
 				$block_width, $block_height
@@ -570,18 +654,18 @@ class GD extends PHPThumb
 			// ---- Background pill (drawn once around the block) ----
 			if ($cfg['background']['enabled'])
 			{
-				$this->drawTextBackgroundGd(
+				$this->draw_text_background_gd(
 					$block_x, $block_y, $block_width, $block_height,
 					$cfg['background']
 					);
 			}
 
 			// ---- Pre-allocate colors once ----
-			$main_rgb = $this->parseColor($cfg['color']);
+			$main_rgb = $this->parse_color($cfg['color']);
 			$main_color = imagecolorallocatealpha(
 				$this->old_image,
 				$main_rgb['r'], $main_rgb['g'], $main_rgb['b'],
-				$this->alphaToGd127($cfg['alpha'])
+				$this->alpha_to_gd_127($cfg['alpha'])
 				);
 			if ($main_color === false)
 			{
@@ -592,19 +676,19 @@ class GD extends PHPThumb
 			$shadow_blur = 0;
 			if ($cfg['shadow']['enabled'])
 			{
-				$shadow_rgb  = $this->parseColor($cfg['shadow']['color']);
-				$shadow_blur = $this->resolveShadowBlur($cfg['shadow']['blur'] ?? 0);
+				$shadow_rgb  = $this->parse_color($cfg['shadow']['color']);
+				$shadow_blur = $this->resolve_shadow_blur($cfg['shadow']['blur']);
 			}
 
 			$stroke_color = null;
 			$stroke_w     = 0;
 			if ($cfg['stroke']['enabled'])
 			{
-				$s = $this->parseColor($cfg['stroke']['color']);
+				$s = $this->parse_color($cfg['stroke']['color']);
 				$c = imagecolorallocatealpha(
 					$this->old_image,
 					$s['r'], $s['g'], $s['b'],
-					$this->alphaToGd127(100)
+					$this->alpha_to_gd_127(100)
 					);
 				if ($c === false)
 				{
@@ -628,20 +712,20 @@ class GD extends PHPThumb
 			foreach ($lines as $i => $line)
 			{
 				$line_w = $line_widths[$i];
-				$line_xs[$i] = match ($align_normalized) {
+				$line_xs[] = match ($align_normalized) {
 					'left'  => $block_x,
 					'right' => $block_x + $block_width - $line_w,
 					default => (int) ($block_x + ($block_width - $line_w) / 2),
 				};
 
 				// baseline of line i = first_line_baseline + i * line_height.
-				$baselines[$i] = $first_line_baseline + $i * $line_height;
+				$baselines[] = $first_line_baseline + $i * $line_height;
 			}
 
 			// ---- 1. Shadow — drawn beneath everything else ----
 			if ($shadow_rgb !== null)
 			{
-				$this->drawGdShadow(
+				$this->draw_gd_shadow(
 					$lines,
 					$line_xs,
 					$baselines,
@@ -715,8 +799,8 @@ class GD extends PHPThumb
 			$char_w = imagefontwidth($font);
 			$char_h = imagefontheight($font);
 
-			$multiplier = (isset($cfg['lineHeight']) && $cfg['lineHeight'] > 0)
-			? (float) $cfg['lineHeight']
+			$multiplier = $cfg['lineHeight'] > 0
+			? $cfg['lineHeight']
 			: 1.5;
 			$line_height = (int) round($char_h * $multiplier);
 
@@ -736,7 +820,7 @@ class GD extends PHPThumb
 			$block_width  = $max_line_width;
 			$block_height = $char_h + max(0, (count($lines) - 1) * $line_height);
 
-			[$block_x, $block_y] = $this->computeTextTopLeft(
+			[$block_x, $block_y] = $this->compute_text_top_left(
 				$anchor, $cfg['offsetX'], $cfg['offsetY'],
 				$current_width, $current_height,
 				$block_width, $block_height
@@ -744,17 +828,17 @@ class GD extends PHPThumb
 
 			if ($cfg['background']['enabled'])
 			{
-				$this->drawTextBackgroundGd(
+				$this->draw_text_background_gd(
 					$block_x, $block_y, $block_width, $block_height,
 					$cfg['background']
 					);
 			}
 
-			$rgb = $this->parseColor($cfg['color']);
+			$rgb = $this->parse_color($cfg['color']);
 			$text_color = imagecolorallocatealpha(
 				$this->old_image,
 				$rgb['r'], $rgb['g'], $rgb['b'],
-				$this->alphaToGd127($cfg['alpha'])
+				$this->alpha_to_gd_127($cfg['alpha'])
 				);
 			if ($text_color === false)
 			{
@@ -788,25 +872,30 @@ class GD extends PHPThumb
 	 * Resolves the text() $options array against the configured defaults,
 	 * normalizing nested shadow/stroke/background arrays.
 	 *
-	 * @param array $options
-	 * @return array Normalized options.
+	 * Every value is coerced to the type the renderer expects, so the rest of
+	 * the text pipeline can rely on the shape returned here.
+	 *
+	 * @param array<string, mixed> $options
+	 * @return TextOptions Normalized options.
 	 */
-	protected function resolveTextOptions(array $options): array
+	protected function resolve_text_options(array $options): array
 	{
-		$size = $options['size']
-		?? $this->options['textDefaultSize']
-		?? 12;
+		$size = $this->to_float(
+			$options['size']
+			?? $this->options['textDefaultSize']
+			?? 12
+			);
 
 		$color = $options['color'] ?? '#FFFFFF';
 		$font  = $options['font']
-		?? $this->options['textFont']
-		?? null;
+			?? $this->options['textFont']
+			?? null;
 
-		$angle    = (float) ($options['angle']    ?? 0);
-		$offset_x = (int)   ($options['offsetX']  ?? 10);
-		$offset_y = (int)   ($options['offsetY']  ?? 10);
-		$align    = (string)($options['align']    ?? 'center');
-		$alpha    = max(0, min(100, (int) ($options['alpha'] ?? 100)));
+		$angle    = $this->to_float($options['angle'] ?? 0);
+		$offset_x = $this->to_integer($options['offsetX'] ?? 10);
+		$offset_y = $this->to_integer($options['offsetY'] ?? 10);
+		$align    = $this->to_string_value($options['align'] ?? 'center');
+		$alpha    = max(0, min(100, $this->to_integer($options['alpha'] ?? 100)));
 
 		// Multi-line inter-baseline distance, expressed as a multiplier of
 		// size. 1.0 = ascender + descender exactly (no gap), 1.2 = ~20%
@@ -815,22 +904,42 @@ class GD extends PHPThumb
 		// all lines, so this value acts as a visual comfort margin ON TOP
 		// of the measured height. Setting it to 1.0 disables the comfort
 		// margin but still guarantees no overlap.
-		$line_height = isset($options['lineHeight']) && $options['lineHeight'] > 0
-		? (float) $options['lineHeight']
-		: 1.2;
+		$raw_line_height = $options['lineHeight'] ?? null;
+		$line_height = 1.2;
 
-		$shadow = array_merge(
-			['enabled' => false, 'color' => '#000000', 'offsetX' => 1, 'offsetY' => 1, 'blur' => 0],
-			$options['shadow'] ?? []
-			);
-		$stroke = array_merge(
-			['enabled' => false, 'color' => '#000000', 'width' => 1],
-			$options['stroke'] ?? []
-			);
-		$background = array_merge(
-			['enabled' => false, 'color' => '#000000', 'padding' => 4, 'alpha' => 75],
-			$options['background'] ?? []
-			);
+		if (is_numeric($raw_line_height) && $raw_line_height > 0)
+		{
+			$line_height = (float) $raw_line_height;
+		}
+
+		$shadow_input     = $options['shadow'] ?? null;
+		$stroke_input     = $options['stroke'] ?? null;
+		$background_input = $options['background'] ?? null;
+
+		$shadow_input     = is_array($shadow_input) ? $shadow_input : [];
+		$stroke_input     = is_array($stroke_input) ? $stroke_input : [];
+		$background_input = is_array($background_input) ? $background_input : [];
+
+		$shadow = [
+			'enabled' => $this->to_boolean($shadow_input['enabled'] ?? false),
+			'color'   => $shadow_input['color'] ?? '#000000',
+			'offsetX' => $this->to_integer($shadow_input['offsetX'] ?? 1),
+			'offsetY' => $this->to_integer($shadow_input['offsetY'] ?? 1),
+			'blur'    => $this->resolve_shadow_blur($shadow_input['blur'] ?? 0),
+		];
+
+		$stroke = [
+			'enabled' => $this->to_boolean($stroke_input['enabled'] ?? false),
+			'color'   => $stroke_input['color'] ?? '#000000',
+			'width'   => $this->to_integer($stroke_input['width'] ?? 1),
+		];
+
+		$background = [
+			'enabled' => $this->to_boolean($background_input['enabled'] ?? false),
+			'color'   => $background_input['color'] ?? '#000000',
+			'padding' => $this->to_integer($background_input['padding'] ?? 4),
+			'alpha'   => $this->to_integer($background_input['alpha'] ?? 75),
+		];
 
 		// NOTE: keep the array keys in camelCase — they are part of the public
 		// text() options API. Local variables use snake_case for consistency
@@ -838,7 +947,7 @@ class GD extends PHPThumb
 		return [
 			'size'       => $size,
 			'color'      => $color,
-			'font'       => $font,
+			'font'       => $font === null ? null : $this->to_string_value($font),
 			'angle'      => $angle,
 			'offsetX'    => $offset_x,
 			'offsetY'    => $offset_y,
@@ -858,7 +967,7 @@ class GD extends PHPThumb
 	 *                                       where h ∈ {left, center, right} and
 	 *                                       v ∈ {top, center, bottom}.
 	 */
-	protected function resolveTextAnchor(string $position): array
+	protected function resolve_text_anchor(string $position): array
 	{
 		$p = strtolower(trim($position));
 
@@ -905,8 +1014,9 @@ class GD extends PHPThumb
 	 * the requested anchor.
 	 *
 	 * @param array{0: string, 1: string} $anchor
+	 * @return array{0: int, 1: int}
 	 */
-	protected function computeTextTopLeft(
+	protected function compute_text_top_left(
 		array $anchor,
 		int $offset_x, int $offset_y,
 		int $canvas_w, int $canvas_h,
@@ -933,7 +1043,7 @@ class GD extends PHPThumb
 	/**
 	 * Resolves a font argument to a TTF/OTF file path on disk.
 	 *
-	 * Strategy mirrors Imagick::resolveFont() exactly, so both backends accept
+	 * Strategy mirrors Imagick::resolve_font() exactly, so both backends accept
 	 * the same arguments:
 	 *
 	 *   1. null/empty    → fontconfig's system default (sans-serif)
@@ -946,17 +1056,17 @@ class GD extends PHPThumb
 	 *                           no usable font could be located. The caller
 	 *                           decides whether to warn before falling back.
 	 */
-	protected function resolveGdFont(?string $font): ?string
+	protected function resolve_gd_font(?string $font): ?string
 	{
 		// Step 1: null/empty → fontconfig default.
 		if ($font === null || $font === '')
 		{
-			return $this->resolveViaFontconfig('sans-serif')
-			?? $this->fallbackScanCommonPaths();
+			return $this->resolve_via_fontconfig('sans-serif')
+			?? $this->fallback_scan_common_paths();
 		}
 
 		// Step 2: looks like a filesystem path?
-		if ($this->looksLikeFontPath($font))
+		if ($this->looks_like_font_path($font))
 		{
 			if (is_file($font))
 			{
@@ -975,19 +1085,19 @@ class GD extends PHPThumb
 				E_USER_WARNING
 				);
 
-			return $this->resolveViaFontconfig('sans-serif')
-			?? $this->fallbackScanCommonPaths();
+			return $this->resolve_via_fontconfig('sans-serif')
+			?? $this->fallback_scan_common_paths();
 		}
 
 		// Step 3: treat as a font family name.
-		$resolved = $this->resolveViaFontconfig($font);
+		$resolved = $this->resolve_via_fontconfig($font);
 		if ($resolved !== null)
 		{
 			return $resolved;
 		}
 
 		// Step 4: last-resort scan.
-		return $this->fallbackScanCommonPaths();
+		return $this->fallback_scan_common_paths();
 	}
 
 	/**
@@ -995,7 +1105,7 @@ class GD extends PHPThumb
 	 * font family name? Recognizes '/' or '\' separators and TTF/OTF/TTC
 	 * extensions (case-insensitive).
 	 */
-	protected function looksLikeFontPath(string $font): bool
+	protected function looks_like_font_path(string $font): bool
 	{
 		if (str_contains($font, '/') || str_contains($font, '\\'))
 		{
@@ -1026,7 +1136,7 @@ class GD extends PHPThumb
 	 * @return string|null    Absolute path, or null if fontconfig is unavailable
 	 *                        or doesn't recognize the family.
 	 */
-	protected function resolveViaFontconfig(string $family): ?string
+	protected function resolve_via_fontconfig(string $family): ?string
 	{
 		static $available = null;
 		if ($available === null)
@@ -1061,7 +1171,7 @@ class GD extends PHPThumb
 	 * @return string|null First TTF/OTF file found, or null if none of the
 	 *                     candidates exist on this system.
 	 */
-	protected function fallbackScanCommonPaths(): ?string
+	protected function fallback_scan_common_paths(): ?string
 	{
 		$candidates = [
 			// Modern Debian/Ubuntu/Fedora/RHEL/openSUSE (fonts-dejavu-core)
@@ -1099,27 +1209,70 @@ class GD extends PHPThumb
 	}
 
 	/**
-	 * Maps 0..100 percentage alpha to GD's 0..127 (where 0 = opaque, 127 = transparent).
+	 * Normalises the 8-value bounding box returned by imagettfbbox().
+	 *
+	 * The extension reports the four corner pairs of the box as a plain
+	 * array; this turns that into a shape the renderer can work with.
+	 *
+	 * @param array<mixed>|false $box    The raw imagettfbbox() result.
+	 * @param string             $context Message used when the box is unusable.
+	 * @return array{0: int, 1: int, 2: int, 3: int, 4: int, 5: int, 6: int, 7: int}
+	 *
+	 * @throws RuntimeException If the box could not be measured.
 	 */
-	protected function alphaToGd127(int $percent): int
+	protected function normalize_text_bbox(array|false $box, string $context): array
+	{
+		if ($box === false)
+		{
+			throw new RuntimeException($context);
+		}
+
+		$values = array_values($box);
+
+		if (count($values) < 8)
+		{
+			throw new RuntimeException($context);
+		}
+
+		return [
+			0 => $this->to_integer($values[0]),
+			1 => $this->to_integer($values[1]),
+			2 => $this->to_integer($values[2]),
+			3 => $this->to_integer($values[3]),
+			4 => $this->to_integer($values[4]),
+			5 => $this->to_integer($values[5]),
+			6 => $this->to_integer($values[6]),
+			7 => $this->to_integer($values[7]),
+		];
+	}
+
+	/**
+	 * Maps 0..100 percentage alpha to GD's 0..127 (where 0 = opaque, 127 = transparent).
+	 *
+	 * @return int<0, 127>
+	 */
+	protected function alpha_to_gd_127(int $percent): int
 	{
 		$percent = max(0, min(100, $percent));
-		return (int) round((100 - $percent) * 127 / 100);
+
+		return max(0, min(127, (int) round((100 - $percent) * 127 / 100)));
 	}
 
 	/**
 	 * Paints a filled rectangle behind a text bounding box.
+	 *
+	 * @param TextBackground $bg The resolved 'background' text option.
 	 */
-	protected function drawTextBackgroundGd(
+	protected function draw_text_background_gd(
 		int $x, int $y, int $w, int $h, array $bg
 		): void
 	{
-		$padding = (int) ($bg['padding'] ?? 4);
-		$rgb = $this->parseColor($bg['color']);
+		$padding = $bg['padding'];
+		$rgb = $this->parse_color($bg['color']);
 		$bg_color = imagecolorallocatealpha(
 			$this->old_image,
 			$rgb['r'], $rgb['g'], $rgb['b'],
-			$this->alphaToGd127((int) ($bg['alpha'] ?? 75))
+			$this->alpha_to_gd_127($bg['alpha'])
 			);
 		if ($bg_color === false)
 		{
@@ -1141,10 +1294,11 @@ class GD extends PHPThumb
 	 * the shadow is indistinguishable from a plain soft glow and the extra
 	 * processing time is not worth it.
 	 *
+	/**
 	 * @param mixed $blur The raw 'shadow' => 'blur' option value.
 	 * @return int The blur radius, 0 (no blur) to 10.
 	 */
-	protected function resolveShadowBlur($blur): int
+	protected function resolve_shadow_blur(mixed $blur): int
 	{
 		if (!is_numeric($blur))
 		{
@@ -1174,15 +1328,15 @@ class GD extends PHPThumb
 	 * channel independently, so a black (0,0,0) background would bleed dark
 	 * fringes into the edges of a coloured shadow.
 	 *
-	 * @param array  $lines     The text lines.
-	 * @param array  $line_xs   X position of every line.
-	 * @param array  $baselines Baseline of every line.
-	 * @param array  $cfg       The resolved text() options.
-	 * @param string $ttf_path  The resolved font path.
-	 * @param array  $shadow_rgb The shadow colour as [r, g, b].
-	 * @param int    $blur      The blur radius in pixels (0 = no blur).
+	 * @param list<string> $lines     The text lines.
+	 * @param list<int>    $line_xs   X position of every line.
+	 * @param list<int>    $baselines Baseline of every line.
+	 * @param TextOptions  $cfg       The resolved text() options.
+	 * @param string       $ttf_path  The resolved font path.
+	 * @param Rgb          $shadow_rgb The shadow colour as [r, g, b].
+	 * @param int          $blur      The blur radius in pixels (0 = no blur).
 	 */
-	protected function drawGdShadow(
+	protected function draw_gd_shadow(
 		array $lines,
 		array $line_xs,
 		array $baselines,
@@ -1198,12 +1352,7 @@ class GD extends PHPThumb
 
 		if ($blur > 0)
 		{
-			$target = imagecreatetruecolor($current_width, $current_height);
-
-			if ($target === false)
-			{
-				throw new RuntimeException('GD: failed to create shadow layer');
-			}
+			$target = $this->create_canvas($current_width, $current_height);
 
 			// The layer starts out fully transparent, but its RGB channels are
 			// set to the shadow colour (see the method docblock).
@@ -1232,7 +1381,7 @@ class GD extends PHPThumb
 		$shadow_color = imagecolorallocatealpha(
 			$target,
 			$shadow_rgb['r'], $shadow_rgb['g'], $shadow_rgb['b'],
-			$this->alphaToGd127(100)
+			$this->alpha_to_gd_127(100)
 		);
 
 		if ($shadow_color === false)
@@ -1279,8 +1428,12 @@ class GD extends PHPThumb
 		// be enabled for the copy (without it the transparent parts of the
 		// layer would overwrite the image), so the original settings are
 			// restored afterwards.
-			$blending   = imagealphablending($this->old_image, null);
-			$save_alpha = imagesavealpha($this->old_image, null);
+			//
+			// GD 8.5 no longer reports the current blend mode through
+			// imagealphablending()'s return value, so the state is tracked in
+			// $this->alpha_blending / $this->save_alpha instead.
+			$blending   = $this->alpha_blending;
+			$save_alpha = $this->save_alpha;
 
 			imagealphablending($this->old_image, true);
 			imagecopy(
@@ -1300,7 +1453,7 @@ class GD extends PHPThumb
 	/**
 	 * Check if the image can be scaled up
 	 */
-	private function checkingMaxSize(int $max_width, int $max_height): void
+	private function checking_max_size(int $max_width, int $max_height): void
 	{
 		if ($this->options['resizeUp'] === false)
 		{
@@ -1327,15 +1480,15 @@ class GD extends PHPThumb
 	public function resize(int $max_width = 0, int $max_height = 0): GD
 	{
 		// make sure we're not exceeding our image size if we're not supposed to
-		$this->checkingMaxSize($max_width, $max_height);
+		$this->checking_max_size($max_width, $max_height);
 
 		// get the new dimensions...
-		$this->calcImageSize($this->current_dimensions['width'], $this->current_dimensions['height']);
+		$this->calc_image_size($this->current_dimensions['width'], $this->current_dimensions['height']);
 
 		// create the working image
-		$this->working_image = imagecreatetruecolor($this->new_dimensions['new_width'], $this->new_dimensions['new_height']);
+		$this->working_image = $this->create_canvas($this->new_dimensions['new_width'], $this->new_dimensions['new_height']);
 
-		$this->preserveAlpha();
+		$this->preserve_alpha();
 
 		// and create the newly sized image
 		imagecopyresampled(
@@ -1386,27 +1539,20 @@ class GD extends PHPThumb
 		}
 
 		// make sure we're not exceeding our image size if we're not supposed to
-		$this->checkingMaxSize($width, $height);
+		$this->checking_max_size($width, $height);
 
-		$this->calcImageSizeStrict($this->current_dimensions['width'], $this->current_dimensions['height']);
+		$this->calc_image_size_strict($this->current_dimensions['width'], $this->current_dimensions['height']);
 
 		// resize the image to be close to our desired dimensions
 		$this->resize($this->new_dimensions['new_width'], $this->new_dimensions['new_height']);
 
 		// reset the max dimensions...
-		$this->checkingMaxSize($width, $height);
+		$this->checking_max_size($width, $height);
 
 		// create the working image
-		$this->working_image = imagecreatetruecolor($this->max_width, $this->max_height);
+		$this->working_image = $this->create_canvas($this->max_width, $this->max_height);
 
-		if ($this->working_image === false)
-		{
-			throw new RuntimeException(
-				'GD: failed to create canvas for adaptiveResize()'
-			);
-		}
-
-		$this->preserveAlpha();
+		$this->preserve_alpha();
 
 		$crop_width		= $this->max_width;
 		$crop_height	= $this->max_height;
@@ -1488,26 +1634,19 @@ class GD extends PHPThumb
 			$height = intval(($width * $this->current_dimensions['height']) / $this->current_dimensions['width']);
 		}
 
-		$this->checkingMaxSize($width, $height);
-		$this->calcImageSizeStrict($this->current_dimensions['width'], $this->current_dimensions['height']);
+		$this->checking_max_size($width, $height);
+		$this->calc_image_size_strict($this->current_dimensions['width'], $this->current_dimensions['height']);
 
 		// resize the image to be close to our desired dimensions
 		$this->resize($this->new_dimensions['new_width'], $this->new_dimensions['new_height']);
 
 		// reset the max dimensions...
-		$this->checkingMaxSize($width, $height);
+		$this->checking_max_size($width, $height);
 
 		// create the working image
-		$this->working_image = imagecreatetruecolor($this->max_width, $this->max_height);
+		$this->working_image = $this->create_canvas($this->max_width, $this->max_height);
 
-		if ($this->working_image === false)
-		{
-			throw new RuntimeException(
-				'GD: failed to create canvas for adaptiveResizePercent()'
-				);
-		}
-
-		$this->preserveAlpha();
+		$this->preserve_alpha();
 
 		$crop_width		= $this->max_width;
 		$crop_height	= $this->max_height;
@@ -1601,26 +1740,19 @@ class GD extends PHPThumb
 			$height = intval(($width * $this->current_dimensions['height']) / $this->current_dimensions['width']);
 		}
 
-		$this->checkingMaxSize($width, $height);
-		$this->calcImageSizeStrict($this->current_dimensions['width'], $this->current_dimensions['height']);
+		$this->checking_max_size($width, $height);
+		$this->calc_image_size_strict($this->current_dimensions['width'], $this->current_dimensions['height']);
 
 		// resize the image to be close to our desired dimensions
 		$this->resize($this->new_dimensions['new_width'], $this->new_dimensions['new_height']);
 
 		// reset the max dimensions...
-		$this->checkingMaxSize($width, $height);
+		$this->checking_max_size($width, $height);
 
 		// create the working image
-		$this->working_image = imagecreatetruecolor($this->max_width, $this->max_height);
+		$this->working_image = $this->create_canvas($this->max_width, $this->max_height);
 
-		if ($this->working_image === false)
-		{
-			throw new RuntimeException(
-				'GD: failed to create canvas for adaptiveResizeQuadrant()'
-				);
-		}
-
-		$this->preserveAlpha();
+		$this->preserve_alpha();
 
 		$crop_width		= $this->max_width;
 		$crop_height	= $this->max_height;
@@ -1679,7 +1811,7 @@ class GD extends PHPThumb
 	{
 		$this->percent = $percent;
 
-		$this->calcImageSizePercent($this->current_dimensions['width'], $this->current_dimensions['height']);
+		$this->calc_image_size_percent($this->current_dimensions['width'], $this->current_dimensions['height']);
 
 		return $this->resize($this->new_dimensions['new_width'], $this->new_dimensions['new_height']);
 	}
@@ -1738,9 +1870,9 @@ class GD extends PHPThumb
 		}
 
 		// create the working image
-		$this->working_image = imagecreatetruecolor($crop_width, $crop_height);
+		$this->working_image = $this->create_canvas($crop_width, $crop_height);
 
-		$this->preserveAlpha();
+		$this->preserve_alpha();
 
 		imagecopyresampled(
 			$this->working_image,
@@ -1787,7 +1919,18 @@ class GD extends PHPThumb
 			throw new RuntimeException('Your version of GD does not support image rotation');
 		}
 
-		$this->working_image = imagerotate($this->old_image, $degrees, 0);
+		$rotated = imagerotate($this->old_image, $degrees, 0);
+
+		if ($rotated === false)
+		{
+			throw new RuntimeException('GD: imagerotate() failed');
+		}
+
+		$this->working_image = $rotated;
+
+		// A rotated image starts out with GD's default alpha state.
+		$this->alpha_blending = true;
+		$this->save_alpha = false;
 
 		$this->old_image					= $this->working_image;
 		$this->current_dimensions['width']	= imagesx($this->working_image);
@@ -1898,7 +2041,7 @@ class GD extends PHPThumb
 
 		$exif = @exif_read_data($this->file_name, 'IFD0', false, false);
 
-		$orientation = $this->extractOrientation($exif);
+		$orientation = $this->extract_orientation($exif);
 
 		if ($orientation === null || $orientation === 1 || $orientation < 1 || $orientation > 8)
 		{
@@ -1956,7 +2099,7 @@ class GD extends PHPThumb
 	 * @param mixed $exif The raw return value of exif_read_data().
 	 * @return int|null The orientation value, or null when it is absent.
 	 */
-	protected function extractOrientation($exif): ?int
+	protected function extract_orientation(mixed $exif): ?int
 	{
 		if (!is_array($exif))
 		{
@@ -1965,12 +2108,14 @@ class GD extends PHPThumb
 
 		if (isset($exif['Orientation']))
 		{
-			return (int) $exif['Orientation'];
+			return $this->to_integer($exif['Orientation']);
 		}
 
-		if (isset($exif['IFD0']['Orientation']))
+		$ifd0 = $exif['IFD0'] ?? null;
+
+		if (is_array($ifd0) && isset($ifd0['Orientation']))
 		{
-			return (int) $exif['IFD0']['Orientation'];
+			return $this->to_integer($ifd0['Orientation']);
 		}
 
 		return null;
@@ -2037,7 +2182,7 @@ class GD extends PHPThumb
 	 */
 	public function sharpen(?int $amount = null): GD
 	{
-		$amount = $this->resolveSharpenAmount($amount);
+		$amount = $this->resolve_sharpen_amount($amount);
 
 		if ($amount === 0)
 		{
@@ -2124,7 +2269,7 @@ class GD extends PHPThumb
 	 *
 	 * @throws RuntimeException If imagefilter() is unavailable or fails.
 	 */
-	protected function applyGdFilter(int $filter, int|float ...$args): GD
+	protected function apply_gd_filter(int $filter, int|float|bool ...$args): GD
 	{
 		if (!function_exists('imagefilter'))
 		{
@@ -2150,7 +2295,7 @@ class GD extends PHPThumb
 	 */
 	public function grayscale(): GD
 	{
-		return $this->applyGdFilter(IMG_FILTER_GRAYSCALE);
+		return $this->apply_gd_filter(IMG_FILTER_GRAYSCALE);
 	}
 
 	/**
@@ -2162,7 +2307,7 @@ class GD extends PHPThumb
 	 */
 	public function brightness(int $level): GD
 	{
-		return $this->applyGdFilter(IMG_FILTER_BRIGHTNESS, $level);
+		return $this->apply_gd_filter(IMG_FILTER_BRIGHTNESS, $level);
 	}
 
 	/**
@@ -2174,7 +2319,7 @@ class GD extends PHPThumb
 	 */
 	public function contrast(int $level): GD
 	{
-		return $this->applyGdFilter(IMG_FILTER_CONTRAST, $level);
+		return $this->apply_gd_filter(IMG_FILTER_CONTRAST, $level);
 	}
 
 	/**
@@ -2187,7 +2332,7 @@ class GD extends PHPThumb
 	 */
 	public function blur(int|float $amount = 1): GD
 	{
-		return $this->applyGdFilter(IMG_FILTER_GAUSSIAN_BLUR, $amount);
+		return $this->apply_gd_filter(IMG_FILTER_GAUSSIAN_BLUR, $amount);
 	}
 
 	/**
@@ -2213,7 +2358,7 @@ class GD extends PHPThumb
 		}
 
 		// GD's pixelate takes (block_size, use_advanced_effect).
-		return $this->applyGdFilter(IMG_FILTER_PIXELATE, $block_size, true);
+		return $this->apply_gd_filter(IMG_FILTER_PIXELATE, $block_size, true);
 	}
 
 	/**
@@ -2223,7 +2368,7 @@ class GD extends PHPThumb
 	 */
 	public function edgeDetect(): GD
 	{
-		return $this->applyGdFilter(IMG_FILTER_EDGEDETECT);
+		return $this->apply_gd_filter(IMG_FILTER_EDGEDETECT);
 	}
 
 	/**
@@ -2233,7 +2378,7 @@ class GD extends PHPThumb
 	 */
 	public function emboss(): GD
 	{
-		return $this->applyGdFilter(IMG_FILTER_EMBOSS);
+		return $this->apply_gd_filter(IMG_FILTER_EMBOSS);
 	}
 
 	/**
@@ -2245,7 +2390,7 @@ class GD extends PHPThumb
 	 */
 	public function smooth(int $level = 1): GD
 	{
-		return $this->applyGdFilter(IMG_FILTER_SMOOTH, $level);
+		return $this->apply_gd_filter(IMG_FILTER_SMOOTH, $level);
 	}
 
 	/**
@@ -2260,7 +2405,7 @@ class GD extends PHPThumb
 	public function show(bool $raw_data = false): GD
 	{
 		// Execute any plugins
-		$this->executePlugins();
+		$this->execute_plugins();
 
 		if (headers_sent() && php_sapi_name() != 'cli')
 		{
@@ -2270,11 +2415,11 @@ class GD extends PHPThumb
 		// When the interlace option equals true or false call imageinterlace else leave it to default
 		if ($this->options['interlace'] === true)
 		{
-			imageinterlace($this->old_image, 1);
+			imageinterlace($this->old_image, true);
 		}
 		else if ($this->options['interlace'] === false)
 		{
-			imageinterlace($this->old_image, 0);
+			imageinterlace($this->old_image, false);
 		}
 
 		switch ($this->format)
@@ -2284,7 +2429,7 @@ class GD extends PHPThumb
 				{
 					header('Content-type: image/avif');
 				}
-				imageavif($this->old_image, null, $this->qualityForFormat('AVIF'));
+				imageavif($this->old_image, null, $this->quality_for_format('AVIF'));
 				break;
 			case 'GIF':
 				if ($raw_data === false)
@@ -2298,7 +2443,7 @@ class GD extends PHPThumb
 				{
 					header('Content-type: image/jpeg');
 				}
-				imagejpeg($this->old_image, null, $this->qualityForFormat('JPEG'));
+				imagejpeg($this->old_image, null, $this->quality_for_format('JPEG'));
 				break;
 			case 'PNG':
 			case 'STRING':
@@ -2313,7 +2458,7 @@ class GD extends PHPThumb
 				{
 					header('Content-type: image/webp');
 				}
-				imagewebp($this->old_image, null, $this->qualityForFormat('WEBP'));
+				imagewebp($this->old_image, null, $this->quality_for_format('WEBP'));
 				break;
 		}
 
@@ -2333,6 +2478,11 @@ class GD extends PHPThumb
 		$data = ob_get_contents();
 		ob_end_clean();
 
+		if ($data === false)
+		{
+			throw new RuntimeException('GD: failed to capture the image output');
+		}
+
 		return $data;
 	}
 
@@ -2351,7 +2501,7 @@ class GD extends PHPThumb
 	public function save(string $file_name, ?string $format = null): GD
 	{
 		// Execute any plugins
-		$this->executePlugins();
+		$this->execute_plugins();
 
 		$valid_formats	= ['AVIF', 'GIF', 'JPEG', 'JPG', 'PNG', 'WEBP'];
 		$format			= ($format !== null) ? strtoupper($format) : $this->format;
@@ -2384,19 +2534,19 @@ class GD extends PHPThumb
 		// When the interlace option equals true or false call imageinterlace else leave it to default
 		if ($this->options['interlace'] === true)
 		{
-			imageinterlace($this->old_image, 1);
+			imageinterlace($this->old_image, true);
 		}
 		else if ($this->options['interlace'] === false)
 		{
-			imageinterlace($this->old_image, 0);
+			imageinterlace($this->old_image, false);
 		}
 
 		$save = match ($format) {
-			'AVIF'			=> imageavif	($this->old_image, $file_name, $this->qualityForFormat('AVIF')),
+			'AVIF'			=> imageavif	($this->old_image, $file_name, $this->quality_for_format('AVIF')),
 			'GIF'			=> imagegif		($this->old_image, $file_name),
-			'JPEG', 'JPG'	=> imagejpeg	($this->old_image, $file_name, $this->qualityForFormat('JPEG')),
+			'JPEG', 'JPG'	=> imagejpeg	($this->old_image, $file_name, $this->quality_for_format('JPEG')),
 			'PNG'			=> imagepng		($this->old_image, $file_name),
-			'WEBP'			=> imagewebp	($this->old_image, $file_name, $this->qualityForFormat('WEBP')),
+			'WEBP'			=> imagewebp	($this->old_image, $file_name, $this->quality_for_format('WEBP')),
 		};
 
 		return $this;
@@ -2409,7 +2559,10 @@ class GD extends PHPThumb
 	/**
 	 * Sets options for all operations.
 	 */
-	public function setOptions(array $options = []): GD
+	/**
+	 * @param array<string, mixed> $options
+	 */
+	public function setOptions(array $options = []): static
 	{
 		// A quality preset is expanded into the per-format quality options
 		// and merged *before* the caller's own options, so an explicit
@@ -2423,7 +2576,7 @@ class GD extends PHPThumb
 			if ($preset !== null && $preset !== '')
 			{
 				$options = array_merge(
-					$this->qualityPresetOptions((string) $preset),
+					$this->quality_preset_options($this->to_string_value($preset)),
 					$options
 					);
 			}
@@ -2432,6 +2585,7 @@ class GD extends PHPThumb
 		// we've yet to init the default options, so create them here
 		if (count($this->options) == 0)
 		{
+			/** @var array<string, mixed> $default_options */
 			$default_options = [
 				'resizeUp'				=> false,
 				'avifQuality'			=> 100,
@@ -2464,12 +2618,18 @@ class GD extends PHPThumb
 	 *
 	 * @see GD
 	 */
+	/**
+	 * @return array{width: int, height: int}
+	 */
 	public function getCurrentDimensions(): array
 	{
 		return $this->current_dimensions;
 	}
 
-	public function setCurrentDimensions(array $current_dimensions): GD
+	/**
+	 * @param array{width: int, height: int} $current_dimensions
+	 */
+	public function setCurrentDimensions(array $current_dimensions): static
 	{
 		$this->current_dimensions = $current_dimensions;
 
@@ -2505,6 +2665,9 @@ class GD extends PHPThumb
 	 *
 	 * @see GD
 	 */
+	/**
+	 * @return array{new_width: int, new_height: int}
+	 */
 	public function getNewDimensions(): array
 	{
 		return $this->new_dimensions;
@@ -2515,7 +2678,10 @@ class GD extends PHPThumb
 	 *
 	 * @see GD
 	 */
-	public function setNewDimensions(array $new_dimensions): GD
+	/**
+	 * @param array{new_width: int, new_height: int} $new_dimensions
+	 */
+	public function setNewDimensions(array $new_dimensions): static
 	{
 		$this->new_dimensions = $new_dimensions;
 
@@ -2526,6 +2692,9 @@ class GD extends PHPThumb
 	 * Returns $options.
 	 *
 	 * @see GD
+	 */
+	/**
+	 * @return array<string, mixed>
 	 */
 	public function getOptions(): array
 	{
@@ -2559,7 +2728,7 @@ class GD extends PHPThumb
 	 *
 	 * @see GD
 	 */
-	public function getOldImage()
+	public function getOldImage(): \GdImage
 	{
 		return $this->old_image;
 	}
@@ -2581,7 +2750,7 @@ class GD extends PHPThumb
 	 *
 	 * @see GD
 	 */
-	public function getWorkingImage()
+	public function getWorkingImage(): \GdImage
 	{
 		return $this->working_image;
 	}
@@ -2613,7 +2782,7 @@ class GD extends PHPThumb
 	 *
 	 * @return array<string, string>
 	 */
-	protected function qualityOptionMap(): array
+	protected function quality_option_map(): array
 	{
 		return [
 			'AVIF' => 'avifQuality',
@@ -2631,7 +2800,7 @@ class GD extends PHPThumb
 	 * @param string $format Format name in any case (e.g. 'JPEG', 'jpg').
 	 * @return int Quality between 0 and 100, or -1 for the codec default.
 	 */
-	protected function qualityForFormat(string $format): int
+	protected function quality_for_format(string $format): int
 	{
 		$quality = match (strtoupper(trim($format))) {
 			'AVIF' => $this->options['avifQuality'],
@@ -2640,13 +2809,16 @@ class GD extends PHPThumb
 			default => null,
 		};
 
-		return ($quality === null) ? -1 : (int) $quality;
+		return ($quality === null) ? -1 : $this->to_integer($quality);
 	}
 
 	/**
 	 * Calculates a new width and height for the image based on $this->max_width and the provided dimensions
 	 */
-	protected function calcWidth(int $width, int $height): array
+	/**
+	 * @return array{new_width: int, new_height: int}
+	 */
+	protected function calc_width(int $width, int $height): array
 	{
 		$new_width_percentage	= (100 * $this->max_width) / $width;
 		$new_height				= ($height * $new_width_percentage) / 100;
@@ -2660,28 +2832,34 @@ class GD extends PHPThumb
 	/**
 	 * Calculates a new width and height for the image based on $this->max_height and the provided dimensions
 	 */
-	protected function calcHeight(int $width, int $height): array
+	/**
+	 * @return array{new_width: int, new_height: int}
+	 */
+	protected function calc_height(int $width, int $height): array
 	{
 		$new_height_percentage	= (100 * $this->max_height) / $height;
 		$new_width				= ($width * $new_height_percentage) / 100;
 
 		return [
-			'new_width'		=> ceil($new_width),
-			'new_height'	=> ceil($this->max_height)
+			'new_width'		=> (int) ceil($new_width),
+			'new_height'	=> (int) ceil($this->max_height)
 		];
 	}
 
 	/**
 	 * Calculates a new width and height for the image based on $this->percent and the provided dimensions
 	 */
-	protected function calcPercent(int $width, int $height): array
+	/**
+	 * @return array{new_width: int, new_height: int}
+	 */
+	protected function calc_percent(int $width, int $height): array
 	{
 		$new_width	= ($width * $this->percent) / 100;
 		$new_height	= ($height * $this->percent) / 100;
 
 		return [
-			'new_width'		=> ceil($new_width),
-			'new_height'	=> ceil($new_height)
+			'new_width'		=> (int) ceil($new_width),
+			'new_height'	=> (int) ceil($new_height)
 		];
 	}
 
@@ -2690,7 +2868,7 @@ class GD extends PHPThumb
 	 *
 	 * These calculations are based on both the provided dimensions and $this->max_width and $this->max_height
 	 */
-	protected function calcImageSize(int $width, int $height): void
+	protected function calc_image_size(int $width, int $height): void
 	{
 		$new_size = [
 			'new_width'		=> $width,
@@ -2699,21 +2877,21 @@ class GD extends PHPThumb
 
 		if ($this->max_width > 0)
 		{
-			$new_size = $this->calcWidth($width, $height);
+			$new_size = $this->calc_width($width, $height);
 
 			if ($this->max_height > 0 && $new_size['new_height'] > $this->max_height)
 			{
-				$new_size = $this->calcHeight($new_size['new_width'], $new_size['new_height']);
+				$new_size = $this->calc_height($new_size['new_width'], $new_size['new_height']);
 			}
 		}
 
 		if ($this->max_height > 0)
 		{
-			$new_size = $this->calcHeight($width, $height);
+			$new_size = $this->calc_height($width, $height);
 
 			if ($this->max_width > 0 && $new_size['new_width'] > $this->max_width)
 			{
-				$new_size = $this->calcWidth($new_size['new_width'], $new_size['new_height']);
+				$new_size = $this->calc_width($new_size['new_width'], $new_size['new_height']);
 			}
 		}
 
@@ -2723,9 +2901,12 @@ class GD extends PHPThumb
 	/**
 	 * Calculates new image dimensions, not allowing the width and height to be less than either the max width or height
 	 */
-	protected function calcImageSizeStrict(int $width, int $height): void
+	protected function calc_image_size_strict(int $width, int $height): void
 	{
-		$new_dimensions = $this->getCurrentDimensions();
+		$new_dimensions = [
+			'new_width'		=> $width,
+			'new_height'	=> $height,
+		];
 
 		// first, we need to determine what the longest resize dimension is..
 		if ($this->max_width >= $this->max_height)
@@ -2733,41 +2914,41 @@ class GD extends PHPThumb
 			// and determine the longest original dimension
 			if ($width > $height)
 			{
-				$new_dimensions = $this->calcHeight($width, $height);
+				$new_dimensions = $this->calc_height($width, $height);
 
 				if ($new_dimensions['new_width'] < $this->max_width)
 				{
-					$new_dimensions = $this->calcWidth($width, $height);
+					$new_dimensions = $this->calc_width($width, $height);
 				}
 			}
-			else if ($height >= $width)
+			else
 			{
-				$new_dimensions = $this->calcWidth($width, $height);
+				$new_dimensions = $this->calc_width($width, $height);
 
 				if ($new_dimensions['new_height'] < $this->max_height)
 				{
-					$new_dimensions = $this->calcHeight($width, $height);
+					$new_dimensions = $this->calc_height($width, $height);
 				}
 			}
 		}
-		else if ($this->max_height > $this->max_width)
+		else
 		{
 			if ($width >= $height)
 			{
-				$new_dimensions = $this->calcWidth($width, $height);
+				$new_dimensions = $this->calc_width($width, $height);
 
 				if ($new_dimensions['new_height'] < $this->max_height)
 				{
-					$new_dimensions = $this->calcHeight($width, $height);
+					$new_dimensions = $this->calc_height($width, $height);
 				}
 			}
-			else if ($height > $width)
+			else
 			{
-				$new_dimensions = $this->calcHeight($width, $height);
+				$new_dimensions = $this->calc_height($width, $height);
 
 				if ($new_dimensions['new_width'] < $this->max_width)
 				{
-					$new_dimensions = $this->calcWidth($width, $height);
+					$new_dimensions = $this->calc_width($width, $height);
 				}
 			}
 		}
@@ -2778,11 +2959,11 @@ class GD extends PHPThumb
 	/**
 	 * Calculates new dimensions based on $this->percent and the provided dimensions
 	 */
-	protected function calcImageSizePercent(int $width, int $height): void
+	protected function calc_image_size_percent(int $width, int $height): void
 	{
 		if ($this->percent > 0)
 		{
-			$this->new_dimensions = $this->calcPercent($width, $height);
+			$this->new_dimensions = $this->calc_percent($width, $height);
 		}
 	}
 
@@ -2793,13 +2974,13 @@ class GD extends PHPThumb
 	 *
 	 * @throws Exception
 	 */
-	protected function determineFormat(): void
+	protected function determine_format(): void
 	{
 		// Raw bytes carry no path for getimagesize() to inspect, so the
 		// format is sniffed from the data itself.
 		if ($this->raw_image)
 		{
-			$this->determineRawFormat();
+			$this->determine_raw_format();
 
 			return;
 		}
@@ -2819,7 +3000,7 @@ class GD extends PHPThumb
 			}
 		}
 
-		$mime_type = $format_info['mime'] ?? null;
+		$mime_type = $format_info['mime'];
 
 		$this->format = match ($mime_type) {
 			'image/avif'	=> 'AVIF',
@@ -2840,9 +3021,9 @@ class GD extends PHPThumb
 	 *
 	 * @throws Exception
 	 */
-	protected function determineRawFormat(): void
+	protected function determine_raw_format(): void
 	{
-		$format = $this->sniffImageFormat($this->file_name);
+		$format = $this->sniff_image_format($this->file_name);
 
 		if ($format === null)
 		{
@@ -2868,7 +3049,7 @@ class GD extends PHPThumb
 	 *
 	 * @throws Exception
 	 */
-	protected function verifyFormatCompatibility(): void
+	protected function verify_format_compatibility(): void
 	{
 		$gd_info = gd_info();
 
@@ -2899,35 +3080,49 @@ class GD extends PHPThumb
 	 * Also, the GIF transparency is pretty skunky (the results aren't awesome), but it works like a
 	 * champ... that's the nature of GIFs tho, so no huge surprise.
 	 */
-	protected function preserveAlpha(): void
+	protected function preserve_alpha(): void
 	{
 		if ($this->format === 'PNG' && $this->options['preserveAlpha'] === true)
 		{
 			imagealphablending($this->working_image, false);
+			imagesavealpha($this->working_image, true);
+
+			$this->alpha_blending = false;
+			$this->save_alpha = true;
+
+			$alpha_mask = $this->option_rgb('alphaMaskColor', [255, 255, 255]);
 
 			$color_transparent = imagecolorallocatealpha(
 				$this->working_image,
-				$this->options['alphaMaskColor'][0],
-				$this->options['alphaMaskColor'][1],
-				$this->options['alphaMaskColor'][2],
+				$alpha_mask[0],
+				$alpha_mask[1],
+				$alpha_mask[2],
 				0
 				);
 
-			imagefill		($this->working_image, 0, 0, $color_transparent);
-			imagesavealpha	($this->working_image, true);
+			if ($color_transparent !== false)
+			{
+				imagefill		($this->working_image, 0, 0, $color_transparent);
+			}
 		}
 
 		// preserve transparency in GIFs... this is usually pretty rough tho
 		if ($this->format === 'GIF' && $this->options['preserveTransparency'] === true)
 		{
+			$transparency_mask = $this->option_rgb('transparencyMaskColor', [0, 0, 0]);
+
 			$color_transparent = imagecolorallocate(
 				$this->working_image,
-				$this->options['transparencyMaskColor'][0],
-				$this->options['transparencyMaskColor'][1],
-				$this->options['transparencyMaskColor'][2]
+				$transparency_mask[0],
+				$transparency_mask[1],
+				$transparency_mask[2]
 				);
 
-			imagecolortransparent	($this->working_image, $color_transparent);
+			if ($color_transparent !== false)
+			{
+				imagecolortransparent	($this->working_image, $color_transparent);
+			}
+
 			imagetruecolortopalette	($this->working_image, true, 256);
 		}
 
@@ -2935,11 +3130,16 @@ class GD extends PHPThumb
 		{
 			imagealphablending($this->working_image, false);
 
+			$this->alpha_blending = false;
+
 			// Create a palette image to copy the color palette from
 			$palette_image = imagecreatetruecolor(1, 1);
 
-			imagepalettecopy($palette_image, $this->working_image);
-			imagepalettecopy($this->working_image, $palette_image);
+			if ($palette_image !== false)
+			{
+				imagepalettecopy($palette_image, $this->working_image);
+				imagepalettecopy($this->working_image, $palette_image);
+			}
 		}
 	}
 }

@@ -16,31 +16,31 @@ class GDFiltersTest extends TestCase
 
 	// ---------------- grayscale() ----------------
 
-	public function testGrayscaleReturnsSelf(): void
+	public function test_grayscale_returns_self(): void
 	{
 		self::assertInstanceOf(GD::class, $this->thumb->grayscale());
 	}
 
-	public function testGrayscaleChangesPixels(): void
+	public function test_grayscale_changes_pixels(): void
 	{
 		$before = imagecolorat($this->thumb->getOldImage(), 250, 187);
-		$beforeR = ($before >> 16) & 0xFF;
-		$beforeG = ($before >> 8)  & 0xFF;
-		$beforeB = $before & 0xFF;
-		self::assertNotSame($beforeR, $beforeG, 'fixture should have unequal channels for this test');
+		$before_r = ($before >> 16) & 0xFF;
+		$before_g = ($before >> 8)  & 0xFF;
+		$before_b = $before & 0xFF;
+		self::assertNotSame($before_r, $before_g, 'fixture should have unequal channels for this test');
 
 		$this->thumb->grayscale();
 
 		$after = imagecolorat($this->thumb->getOldImage(), 250, 187);
-		$afterR = ($after >> 16) & 0xFF;
-		$afterG = ($after >> 8)  & 0xFF;
-		$afterB = $after & 0xFF;
+		$after_r = ($after >> 16) & 0xFF;
+		$after_g = ($after >> 8)  & 0xFF;
+		$after_b = $after & 0xFF;
 
-		self::assertEqualsWithDelta($afterR, $afterG, 2);
-		self::assertEqualsWithDelta($afterG, $afterB, 2);
+		self::assertEqualsWithDelta($after_r, $after_g, 2);
+		self::assertEqualsWithDelta($after_g, $after_b, 2);
 	}
 
-	public function testGrayscalePreservesDimensions(): void
+	public function test_grayscale_preserves_dimensions(): void
 	{
 		$w = $this->thumb->getCurrentDimensions()['width'];
 		$h = $this->thumb->getCurrentDimensions()['height'];
@@ -53,33 +53,33 @@ class GDFiltersTest extends TestCase
 
 	// ---------------- brightness() ----------------
 
-	public function testBrightnessPositiveBrightens(): void
+	public function test_brightness_positive_brightens(): void
 	{
 		$before = imagecolorat($this->thumb->getOldImage(), 100, 100);
-		$beforeSum = ($before >> 16 & 0xFF) + ($before >> 8 & 0xFF) + ($before & 0xFF);
+		$before_sum = ($before >> 16 & 0xFF) + ($before >> 8 & 0xFF) + ($before & 0xFF);
 
 		$this->thumb->brightness(50);
 
 		$after = imagecolorat($this->thumb->getOldImage(), 100, 100);
-		$afterSum = ($after >> 16 & 0xFF) + ($after >> 8 & 0xFF) + ($after & 0xFF);
+		$after_sum = ($after >> 16 & 0xFF) + ($after >> 8 & 0xFF) + ($after & 0xFF);
 
-		self::assertGreaterThan($beforeSum, $afterSum);
+		self::assertGreaterThan($before_sum, $after_sum);
 	}
 
-	public function testBrightnessNegativeDarkens(): void
+	public function test_brightness_negative_darkens(): void
 	{
 		$before = imagecolorat($this->thumb->getOldImage(), 100, 100);
-		$beforeSum = ($before >> 16 & 0xFF) + ($before >> 8 & 0xFF) + ($before & 0xFF);
+		$before_sum = ($before >> 16 & 0xFF) + ($before >> 8 & 0xFF) + ($before & 0xFF);
 
 		$this->thumb->brightness(-50);
 
 		$after = imagecolorat($this->thumb->getOldImage(), 100, 100);
-		$afterSum = ($after >> 16 & 0xFF) + ($after >> 8 & 0xFF) + ($after & 0xFF);
+		$after_sum = ($after >> 16 & 0xFF) + ($after >> 8 & 0xFF) + ($after & 0xFF);
 
-		self::assertLessThan($beforeSum, $afterSum);
+		self::assertLessThan($before_sum, $after_sum);
 	}
 
-	public function testBrightnessPreservesDimensions(): void
+	public function test_brightness_preserves_dimensions(): void
 	{
 		$w = $this->thumb->getCurrentDimensions()['width'];
 		$h = $this->thumb->getCurrentDimensions()['height'];
@@ -92,7 +92,7 @@ class GDFiltersTest extends TestCase
 
 	// ---------------- contrast() ----------------
 
-	public function testContrastChangesPixels(): void
+	public function test_contrast_changes_pixels(): void
 	{
 		// IMG_FILTER_CONTRAST's exact formula varies between GD versions
 		// (it can pull pixels toward or away from mid-gray depending on
@@ -108,6 +108,11 @@ class GDFiltersTest extends TestCase
 		$mid   = imagecolorallocate($im, 128, 128, 128);
 		$dark  = imagecolorallocate($im, 80,  80,  80);
 		$light = imagecolorallocate($im, 180, 180, 180);
+
+		if ($mid === false || $dark === false || $light === false)
+		{
+			self::fail('imagecolorallocate() failed');
+		}
 
 		imagefilledrectangle($im, 0, 0, $w - 1, $h - 1, $mid);
 		imagefilledrectangle($im, 10, 10, 40, 40, $dark);
@@ -136,7 +141,7 @@ class GDFiltersTest extends TestCase
 			);
 	}
 
-	public function testContrastZeroIsNoOp(): void
+	public function test_contrast_zero_is_no_op(): void
 	{
 		// contrast(0) is documented as a no-op. Pin this so a future
 		// "optimization" can't accidentally make it produce a different image.
@@ -151,7 +156,7 @@ class GDFiltersTest extends TestCase
 
 
 
-	public function testContrastPreservesDimensions(): void
+	public function test_contrast_preserves_dimensions(): void
 	{
 		$w = $this->thumb->getCurrentDimensions()['width'];
 		$h = $this->thumb->getCurrentDimensions()['height'];
@@ -164,7 +169,7 @@ class GDFiltersTest extends TestCase
 
 	// ---------------- blur() ----------------
 
-	public function testBlurChangesPixels(): void
+	public function test_blur_changes_pixels(): void
 	{
 		$before = imagecolorat($this->thumb->getOldImage(), 250, 187);
 		$this->thumb->blur(5);
@@ -172,7 +177,7 @@ class GDFiltersTest extends TestCase
 		self::assertNotSame($before, $after);
 	}
 
-	public function testBlurPreservesDimensions(): void
+	public function test_blur_preserves_dimensions(): void
 	{
 		$w = $this->thumb->getCurrentDimensions()['width'];
 		$h = $this->thumb->getCurrentDimensions()['height'];
@@ -185,7 +190,7 @@ class GDFiltersTest extends TestCase
 
 	// ---------------- pixelate() ----------------
 
-	public function testPixelateChangesPixels(): void
+	public function test_pixelate_changes_pixels(): void
 	{
 		$before = imagecolorat($this->thumb->getOldImage(), 250, 187);
 		$this->thumb->pixelate(20);
@@ -193,7 +198,7 @@ class GDFiltersTest extends TestCase
 		self::assertNotSame($before, $after);
 	}
 
-	public function testPixelateOneIsNoOp(): void
+	public function test_pixelate_one_is_no_op(): void
 	{
 		$before = imagecolorat($this->thumb->getOldImage(), 250, 187);
 		$this->thumb->pixelate(1);
@@ -201,19 +206,19 @@ class GDFiltersTest extends TestCase
 		self::assertSame($before, $after);
 	}
 
-	public function testPixelateZeroThrows(): void
+	public function test_pixelate_zero_throws(): void
 	{
 		$this->expectException(InvalidArgumentException::class);
 		$this->thumb->pixelate(0);
 	}
 
-	public function testPixelateNegativeThrows(): void
+	public function test_pixelate_negative_throws(): void
 	{
 		$this->expectException(InvalidArgumentException::class);
 		$this->thumb->pixelate(-5);
 	}
 
-	public function testPixelatePreservesDimensions(): void
+	public function test_pixelate_preserves_dimensions(): void
 	{
 		$w = $this->thumb->getCurrentDimensions()['width'];
 		$h = $this->thumb->getCurrentDimensions()['height'];
@@ -226,12 +231,12 @@ class GDFiltersTest extends TestCase
 
 	// ---------------- edgeDetect() ----------------
 
-	public function testEdgeDetectReturnsSelf(): void
+	public function test_edge_detect_returns_self(): void
 	{
 		self::assertInstanceOf(GD::class, $this->thumb->edgeDetect());
 	}
 
-	public function testEdgeDetectChangesPixels(): void
+	public function test_edge_detect_changes_pixels(): void
 	{
 		$before = imagecolorat($this->thumb->getOldImage(), 250, 187);
 		$this->thumb->edgeDetect();
@@ -239,7 +244,7 @@ class GDFiltersTest extends TestCase
 		self::assertNotSame($before, $after);
 	}
 
-	public function testEdgeDetectPreservesDimensions(): void
+	public function test_edge_detect_preserves_dimensions(): void
 	{
 		$w = $this->thumb->getCurrentDimensions()['width'];
 		$h = $this->thumb->getCurrentDimensions()['height'];
@@ -252,12 +257,12 @@ class GDFiltersTest extends TestCase
 
 	// ---------------- emboss() ----------------
 
-	public function testEmbossReturnsSelf(): void
+	public function test_emboss_returns_self(): void
 	{
 		self::assertInstanceOf(GD::class, $this->thumb->emboss());
 	}
 
-	public function testEmbossChangesPixels(): void
+	public function test_emboss_changes_pixels(): void
 	{
 		$before = imagecolorat($this->thumb->getOldImage(), 250, 187);
 		$this->thumb->emboss();
@@ -265,7 +270,7 @@ class GDFiltersTest extends TestCase
 		self::assertNotSame($before, $after);
 	}
 
-	public function testEmbossPreservesDimensions(): void
+	public function test_emboss_preserves_dimensions(): void
 	{
 		$w = $this->thumb->getCurrentDimensions()['width'];
 		$h = $this->thumb->getCurrentDimensions()['height'];
@@ -278,7 +283,7 @@ class GDFiltersTest extends TestCase
 
 	// ---------------- smooth() ----------------
 
-	public function testSmoothChangesPixels(): void
+	public function test_smooth_changes_pixels(): void
 	{
 		$before = imagecolorat($this->thumb->getOldImage(), 250, 187);
 		$this->thumb->smooth(5);
@@ -286,7 +291,7 @@ class GDFiltersTest extends TestCase
 		self::assertNotSame($before, $after);
 	}
 
-	public function testSmoothPreservesDimensions(): void
+	public function test_smooth_preserves_dimensions(): void
 	{
 		$w = $this->thumb->getCurrentDimensions()['width'];
 		$h = $this->thumb->getCurrentDimensions()['height'];
@@ -299,7 +304,7 @@ class GDFiltersTest extends TestCase
 
 	// ---------------- imageFilter() ----------------
 
-	public function testImageFilterNegateInvertsEveryChannel(): void
+	public function test_image_filter_negate_inverts_every_channel(): void
 	{
 		$before = imagecolorat($this->thumb->getOldImage(), 250, 187);
 
@@ -314,7 +319,7 @@ class GDFiltersTest extends TestCase
 
 	// ---------------- chaining ----------------
 
-	public function testFiltersChainable(): void
+	public function test_filters_chainable(): void
 	{
 		$result = $this->thumb
 		->resize(200, 0)
@@ -327,34 +332,4 @@ class GDFiltersTest extends TestCase
 		self::assertSame(200, $this->thumb->getCurrentDimensions()['width']);
 	}
 
-	/**
-	 * Average absolute distance from 128 (mid-grey) across sampled pixels.
-	 * Returns 0.0 for empty images (no samples).
-	 */
-	private function sampleDistanceFrom128(\GdImage $img): float
-	{
-		$samples = [];
-		$w = imagesx($img);
-		$h = imagesy($img);
-
-		// Use a small step so the helper works for synthetic images as well
-		// as full-size fixtures. The original 50-pixel step was tuned for
-		// the 500×375 test.jpg and produces zero samples on small synthetic
-		// images (causing DivisionByZero).
-		for ($y = 5; $y < $h; $y += 10)
-		{
-			for ($x = 5; $x < $w; $x += 10)
-			{
-				$rgb = imagecolorat($img, $x, $y);
-				$samples[] = abs((($rgb >> 16) & 0xFF) - 128);
-			}
-		}
-
-		if (count($samples) === 0)
-		{
-			return 0.0;
-		}
-
-		return array_sum($samples) / count($samples);
-	}
 }

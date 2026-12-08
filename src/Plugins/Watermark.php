@@ -67,13 +67,8 @@ class Watermark implements PluginInterface
 		int $opacity = 100,
 		int $offset_x = 0,
 		int $offset_y = 0
-		) {
-			if (!$wm instanceof GD && !$wm instanceof Imagick) {
-				throw new InvalidArgumentException(
-					'Watermark must be an instance of \PHPThumb\GD or \PHPThumb\Imagick'
-					);
-			}
-
+		)
+		{
 			$this->wm        = $wm;
 			$this->position = $position;
 			$this->opacity  = max(0, min(100, $opacity));
@@ -86,12 +81,14 @@ class Watermark implements PluginInterface
 	 */
 	public function execute(PHPThumb $phpthumb): PHPThumb
 	{
-		if ($phpthumb instanceof GD) {
-			return $this->executeGD($phpthumb);
+		if ($phpthumb instanceof GD)
+		{
+			return $this->execute_gd($phpthumb);
 		}
 
-		if ($phpthumb instanceof Imagick) {
-			return $this->executeImagick($phpthumb);
+		if ($phpthumb instanceof Imagick)
+		{
+			return $this->execute_imagick($phpthumb);
 		}
 
 		throw new InvalidArgumentException('Unsupported PHPThumb instance type');
@@ -100,12 +97,19 @@ class Watermark implements PluginInterface
 	/**
 	 * Execute watermark for GD-based PHPThumb
 	 */
-	protected function executeGD(GD $phpthumb): PHPThumb
+	protected function execute_gd(GD $phpthumb): PHPThumb
 	{
+		if (!$this->wm instanceof GD)
+		{
+			throw new \RuntimeException(
+				'The GD backend requires a GD watermark image'
+				);
+		}
+
 		$current_dimensions    = $phpthumb->getCurrentDimensions();
 		$watermark_dimensions = $this->wm->getCurrentDimensions();
 
-		[$watermark_position_x, $watermark_position_y] = $this->calculatePosition(
+		[$watermark_position_x, $watermark_position_y] = $this->calculate_position(
 			$current_dimensions,
 			$watermark_dimensions
 			);
@@ -113,12 +117,9 @@ class Watermark implements PluginInterface
 		$base_image       = $phpthumb->getOldImage();
 		$watermark_image  = $this->wm->getOldImage();
 
-		if ($base_image === null) {
+		if ($current_dimensions['width'] < 1 || $current_dimensions['height'] < 1)
+		{
 			throw new \RuntimeException('Base image is not initialized');
-		}
-
-		if ($watermark_image === null) {
-			throw new \RuntimeException('Watermark image is not initialized');
 		}
 
 		// Create a fresh canvas so we don't mutate the original
@@ -127,12 +128,14 @@ class Watermark implements PluginInterface
 			$current_dimensions['height']
 			);
 
-		if ($output_image === false) {
+		if ($output_image === false)
+		{
 			throw new \RuntimeException('Failed to create canvas for watermarking');
 		}
 
 		// Preserve alpha for PNG
-		if ($phpthumb->getFormat() === 'PNG') {
+		if ($phpthumb->getFormat() === 'PNG')
+		{
 			imagealphablending($output_image, false);
 			imagesavealpha($output_image, true);
 		}
@@ -147,8 +150,9 @@ class Watermark implements PluginInterface
 			);
 
 		// Apply the watermark
-		if ($this->opacity < 100) {
-			$this->imageCopyMergeAlpha(
+		if ($this->opacity < 100)
+		{
+			$this->image_copy_merge_alpha(
 				$output_image,
 				$watermark_image,
 				$watermark_position_x,
@@ -159,7 +163,9 @@ class Watermark implements PluginInterface
 				$watermark_dimensions['height'],
 				$this->opacity
 				);
-		} else {
+		}
+		else
+		{
 			imagecopy(
 				$output_image,
 				$watermark_image,
@@ -181,12 +187,19 @@ class Watermark implements PluginInterface
 	/**
 	 * Execute watermark for Imagick-based PHPThumb
 	 */
-	protected function executeImagick(Imagick $phpthumb): PHPThumb
+	protected function execute_imagick(Imagick $phpthumb): PHPThumb
 	{
+		if (!$this->wm instanceof Imagick)
+		{
+			throw new \RuntimeException(
+				'The Imagick backend requires an Imagick watermark image'
+				);
+		}
+
 		$current_dimensions    = $phpthumb->getCurrentDimensions();
 		$watermark_dimensions = $this->wm->getCurrentDimensions();
 
-		[$watermark_position_x, $watermark_position_y] = $this->calculatePosition(
+		[$watermark_position_x, $watermark_position_y] = $this->calculate_position(
 			$current_dimensions,
 			$watermark_dimensions
 			);
@@ -194,15 +207,7 @@ class Watermark implements PluginInterface
 		$base_image = $phpthumb->getOldImage();
 		$watermark_source = $this->wm->getOldImage();
 
-		if ($base_image === null || $watermark_source === null) {
-			throw new \RuntimeException('Image is not initialized');
-		}
-
 		$watermark = clone $watermark_source;
-
-		if ($base_image === null || $watermark === null) {
-			throw new \RuntimeException('Image is not initialized');
-		}
 
 		// Apply opacity to watermark.
 		//
@@ -213,8 +218,10 @@ class Watermark implements PluginInterface
 		// Note: only apply this if the watermark actually has alpha — otherwise
 		// the result is meaningless (and on some Imagick builds will throw
 		// "unable to set image alpha channel").
-		if ($this->opacity < 100) {
-			if ($watermark->getImageAlphaChannel()) {
+		if ($this->opacity < 100)
+		{
+			if ($watermark->getImageAlphaChannel())
+			{
 				$multiplier = $this->opacity / 100;
 				$watermark->evaluateImage(
 					\Imagick::EVALUATE_MULTIPLY,
@@ -242,28 +249,34 @@ class Watermark implements PluginInterface
 	/**
 	 * Calculate watermark position based on current dimensions and position string
 	 *
-	 * @param array<string, int> $current_dimensions Current image dimensions
-	 * @param array<string, int> $watermark_dimensions Watermark dimensions
-	 * @return array<int> [x, y] position coordinates
+	 * @param array{width: int, height: int} $current_dimensions Current image dimensions
+	 * @param array{width: int, height: int} $watermark_dimensions Watermark dimensions
+	 * @return array{0: int, 1: int} [x, y] position coordinates
 	 */
-	protected function calculatePosition(array $current_dimensions, array $watermark_dimensions): array
+	protected function calculate_position(array $current_dimensions, array $watermark_dimensions): array
 	{
 		$watermark_position_x = $this->offset_x;
 		$watermark_position_y = $this->offset_y;
 
 		// Horizontal position
-		if (preg_match('/\b(right|east)\b/i', $this->position)) {
+		if (preg_match('/\b(right|east)\b/i', $this->position))
+		{
 			$watermark_position_x += $current_dimensions['width'] - $watermark_dimensions['width'];
-		} elseif (!preg_match('/\b(left|west)\b/i', $this->position)) {
+		}
+		elseif (!preg_match('/\b(left|west)\b/i', $this->position))
+		{
 			$watermark_position_x += intval(
 				($current_dimensions['width'] - $watermark_dimensions['width']) / 2
 				);
 		}
 
 		// Vertical position
-		if (preg_match('/\b(bottom|lower|south)\b/i', $this->position)) {
+		if (preg_match('/\b(bottom|lower|south)\b/i', $this->position))
+		{
 			$watermark_position_y += $current_dimensions['height'] - $watermark_dimensions['height'];
-		} elseif (!preg_match('/\b(upper|top|north)\b/i', $this->position)) {
+		}
+		elseif (!preg_match('/\b(upper|top|north)\b/i', $this->position))
+		{
 			$watermark_position_y += intval(
 				($current_dimensions['height'] - $watermark_dimensions['height']) / 2
 				);
@@ -277,9 +290,9 @@ class Watermark implements PluginInterface
 	 *
 	 * Based on: http://www.php.net/manual/en/function.imagecopymerge.php#92787
 	 */
-	protected function imageCopyMergeAlpha(
-		$dst_im,
-		$src_im,
+	protected function image_copy_merge_alpha(
+		\GdImage $dst_im,
+		\GdImage $src_im,
 		int $dst_x,
 		int $dst_y,
 		int $src_x,
@@ -287,10 +300,17 @@ class Watermark implements PluginInterface
 		int $src_w,
 		int $src_h,
 		int $pct
-		): void {
+		): void
+		{
+			if ($src_w < 1 || $src_h < 1)
+			{
+				return;
+			}
+
 			$cut = imagecreatetruecolor($src_w, $src_h);
 
-			if ($cut === false) {
+			if ($cut === false)
+			{
 				return;
 			}
 

@@ -1,0 +1,16 @@
+parameters:
+	level: max
+	paths:
+		- src
+		- tests
+	bootstrapFiles:
+		- vendor/autoload.php
+	# Corrects the ext-imagick signatures that the bundled phpstorm-stubs
+	# still describe with their pre-3.7 shape.
+	stubFiles:
+		- phpstan-stubs/imagick.stub
+	# The library supports PHP 8.2 and up; analyse against that floor so the
+	# result does not depend on the PHP version PHPStan happens to run on.
+	phpVersion:
+		min: 80200
+		max: 80500

@@ -12,7 +12,8 @@ class ImagickFiltersTest extends TestCase
 
 	protected function setUp(): void
 	{
-		if (!extension_loaded('imagick')) {
+		if (!extension_loaded('imagick'))
+		{
 			$this->markTestSkipped('ext-imagick is not available');
 		}
 
@@ -21,12 +22,12 @@ class ImagickFiltersTest extends TestCase
 
 	// ---------------- grayscale() ----------------
 
-	public function testGrayscaleReturnsSelf(): void
+	public function test_grayscale_returns_self(): void
 	{
 		self::assertInstanceOf(Imagick::class, $this->thumb->grayscale());
 	}
 
-	public function testGrayscaleChangesPixels(): void
+	public function test_grayscale_changes_pixels(): void
 	{
 		$before = $this->thumb->getOldImage()->getImagePixelColor(250, 187)->getColor();
 		self::assertNotSame((int) $before['r'], (int) $before['g']);
@@ -39,7 +40,7 @@ class ImagickFiltersTest extends TestCase
 		self::assertEqualsWithDelta((int) $after['g'], (int) $after['b'], 256);
 	}
 
-	public function testGrayscalePreservesDimensions(): void
+	public function test_grayscale_preserves_dimensions(): void
 	{
 		$w = $this->thumb->getCurrentDimensions()['width'];
 		$h = $this->thumb->getCurrentDimensions()['height'];
@@ -52,33 +53,33 @@ class ImagickFiltersTest extends TestCase
 
 	// ---------------- brightness() ----------------
 
-	public function testBrightnessPositiveBrightens(): void
+	public function test_brightness_positive_brightens(): void
 	{
 		$before = $this->thumb->getOldImage()->getImagePixelColor(100, 100)->getColor();
-		$beforeSum = $before['r'] + $before['g'] + $before['b'];
+		$before_sum = $before['r'] + $before['g'] + $before['b'];
 
 		$this->thumb->brightness(50);
 
 		$after = $this->thumb->getOldImage()->getImagePixelColor(100, 100)->getColor();
-		$afterSum = $after['r'] + $after['g'] + $after['b'];
+		$after_sum = $after['r'] + $after['g'] + $after['b'];
 
-		self::assertGreaterThan($beforeSum, $afterSum);
+		self::assertGreaterThan($before_sum, $after_sum);
 	}
 
-	public function testBrightnessNegativeDarkens(): void
+	public function test_brightness_negative_darkens(): void
 	{
 		$before = $this->thumb->getOldImage()->getImagePixelColor(100, 100)->getColor();
-		$beforeSum = $before['r'] + $before['g'] + $before['b'];
+		$before_sum = $before['r'] + $before['g'] + $before['b'];
 
 		$this->thumb->brightness(-50);
 
 		$after = $this->thumb->getOldImage()->getImagePixelColor(100, 100)->getColor();
-		$afterSum = $after['r'] + $after['g'] + $after['b'];
+		$after_sum = $after['r'] + $after['g'] + $after['b'];
 
-		self::assertLessThan($beforeSum, $afterSum);
+		self::assertLessThan($before_sum, $after_sum);
 	}
 
-	public function testBrightnessPreservesDimensions(): void
+	public function test_brightness_preserves_dimensions(): void
 	{
 		$w = $this->thumb->getCurrentDimensions()['width'];
 		$h = $this->thumb->getCurrentDimensions()['height'];
@@ -91,7 +92,7 @@ class ImagickFiltersTest extends TestCase
 
 	// ---------------- contrast() ----------------
 
-	public function testContrastChangesPixels(): void
+	public function test_contrast_changes_pixels(): void
 	{
 		$before = $this->thumb->getOldImage()->getImagePixelColor(250, 187)->getColor();
 		$this->thumb->contrast(20);
@@ -99,7 +100,7 @@ class ImagickFiltersTest extends TestCase
 		self::assertNotSame((int) $before['r'], (int) $after['r']);
 	}
 
-	public function testContrastPreservesDimensions(): void
+	public function test_contrast_preserves_dimensions(): void
 	{
 		$w = $this->thumb->getCurrentDimensions()['width'];
 		$h = $this->thumb->getCurrentDimensions()['height'];
@@ -112,7 +113,7 @@ class ImagickFiltersTest extends TestCase
 
 	// ---------------- blur() ----------------
 
-	public function testBlurChangesPixels(): void
+	public function test_blur_changes_pixels(): void
 	{
 		$before = $this->thumb->getOldImage()->getImagePixelColor(250, 187)->getColor();
 		$this->thumb->blur(5);
@@ -120,7 +121,7 @@ class ImagickFiltersTest extends TestCase
 		self::assertNotSame((int) $before['r'], (int) $after['r']);
 	}
 
-	public function testBlurPreservesDimensions(): void
+	public function test_blur_preserves_dimensions(): void
 	{
 		$w = $this->thumb->getCurrentDimensions()['width'];
 		$h = $this->thumb->getCurrentDimensions()['height'];
@@ -133,7 +134,7 @@ class ImagickFiltersTest extends TestCase
 
 	// ---------------- pixelate() ----------------
 
-	public function testPixelateChangesPixels(): void
+	public function test_pixelate_changes_pixels(): void
 	{
 		$before = $this->thumb->getOldImage()->getImagePixelColor(250, 187)->getColor();
 		$this->thumb->pixelate(20);
@@ -141,7 +142,7 @@ class ImagickFiltersTest extends TestCase
 		self::assertNotSame((int) $before['r'], (int) $after['r']);
 	}
 
-	public function testPixelateOneIsNoOp(): void
+	public function test_pixelate_one_is_no_op(): void
 	{
 		$before = $this->thumb->getOldImage()->getImagePixelColor(250, 187)->getColor();
 		$this->thumb->pixelate(1);
@@ -152,19 +153,19 @@ class ImagickFiltersTest extends TestCase
 		self::assertSame((int) $before['b'], (int) $after['b']);
 	}
 
-	public function testPixelateZeroThrows(): void
+	public function test_pixelate_zero_throws(): void
 	{
 		$this->expectException(InvalidArgumentException::class);
 		$this->thumb->pixelate(0);
 	}
 
-	public function testPixelateNegativeThrows(): void
+	public function test_pixelate_negative_throws(): void
 	{
 		$this->expectException(InvalidArgumentException::class);
 		$this->thumb->pixelate(-5);
 	}
 
-	public function testPixelatePreservesDimensions(): void
+	public function test_pixelate_preserves_dimensions(): void
 	{
 		$w = $this->thumb->getCurrentDimensions()['width'];
 		$h = $this->thumb->getCurrentDimensions()['height'];
@@ -177,12 +178,12 @@ class ImagickFiltersTest extends TestCase
 
 	// ---------------- edgeDetect() ----------------
 
-	public function testEdgeDetectReturnsSelf(): void
+	public function test_edge_detect_returns_self(): void
 	{
 		self::assertInstanceOf(Imagick::class, $this->thumb->edgeDetect());
 	}
 
-	public function testEdgeDetectChangesPixels(): void
+	public function test_edge_detect_changes_pixels(): void
 	{
 		$before = $this->thumb->getOldImage()->getImagePixelColor(250, 187)->getColor();
 		$this->thumb->edgeDetect();
@@ -190,7 +191,7 @@ class ImagickFiltersTest extends TestCase
 		self::assertNotSame((int) $before['r'], (int) $after['r']);
 	}
 
-	public function testEdgeDetectPreservesDimensions(): void
+	public function test_edge_detect_preserves_dimensions(): void
 	{
 		$w = $this->thumb->getCurrentDimensions()['width'];
 		$h = $this->thumb->getCurrentDimensions()['height'];
@@ -203,12 +204,12 @@ class ImagickFiltersTest extends TestCase
 
 	// ---------------- emboss() ----------------
 
-	public function testEmbossReturnsSelf(): void
+	public function test_emboss_returns_self(): void
 	{
 		self::assertInstanceOf(Imagick::class, $this->thumb->emboss());
 	}
 
-	public function testEmbossChangesPixels(): void
+	public function test_emboss_changes_pixels(): void
 	{
 		$before = $this->thumb->getOldImage()->getImagePixelColor(250, 187)->getColor();
 		$this->thumb->emboss();
@@ -216,7 +217,7 @@ class ImagickFiltersTest extends TestCase
 		self::assertNotSame((int) $before['r'], (int) $after['r']);
 	}
 
-	public function testEmbossPreservesDimensions(): void
+	public function test_emboss_preserves_dimensions(): void
 	{
 		$w = $this->thumb->getCurrentDimensions()['width'];
 		$h = $this->thumb->getCurrentDimensions()['height'];
@@ -229,7 +230,7 @@ class ImagickFiltersTest extends TestCase
 
 	// ---------------- smooth() ----------------
 
-	public function testSmoothChangesPixels(): void
+	public function test_smooth_changes_pixels(): void
 	{
 		$before = $this->thumb->getOldImage()->getImagePixelColor(250, 187)->getColor();
 		$this->thumb->smooth(5);
@@ -237,7 +238,7 @@ class ImagickFiltersTest extends TestCase
 		self::assertNotSame((int) $before['r'], (int) $after['r']);
 	}
 
-	public function testSmoothPreservesDimensions(): void
+	public function test_smooth_preserves_dimensions(): void
 	{
 		$w = $this->thumb->getCurrentDimensions()['width'];
 		$h = $this->thumb->getCurrentDimensions()['height'];
@@ -250,7 +251,7 @@ class ImagickFiltersTest extends TestCase
 
 	// ---------------- imageFilter() ----------------
 
-	public function testLegacyFilterConstantsKeepTheirHistoricalValues(): void
+	public function test_legacy_filter_constants_keep_their_historical_values(): void
 	{
 		// These are the historical ImageMagick 6 MagickFilterTypes ids
 		// (magick/magick-type.h), which ext-imagick exposed as
@@ -270,7 +271,7 @@ class ImagickFiltersTest extends TestCase
 		self::assertSame(12, Imagick::FILTER_UNSHARP);
 	}
 
-	public function testLegacyFilterIdsListsTheEmulatedFilters(): void
+	public function test_legacy_filter_ids_lists_the_emulated_filters(): void
 	{
 		self::assertCount(11, Imagick::legacyFilterIds());
 
@@ -278,14 +279,14 @@ class ImagickFiltersTest extends TestCase
 		self::assertNotContains(Imagick::FILTER_CELLULAR, Imagick::legacyFilterIds());
 	}
 
-	public function testImageFilterIsChainable(): void
+	public function test_image_filter_is_chainable(): void
 	{
 		$result = $this->thumb->imageFilter(Imagick::FILTER_SOBEL);
 
 		self::assertInstanceOf(Imagick::class, $result);
 	}
 
-	public function testImageFilterPreservesDimensions(): void
+	public function test_image_filter_preserves_dimensions(): void
 	{
 		$w = $this->thumb->getCurrentDimensions()['width'];
 		$h = $this->thumb->getCurrentDimensions()['height'];
@@ -296,8 +297,8 @@ class ImagickFiltersTest extends TestCase
 		self::assertSame($h, $this->thumb->getCurrentDimensions()['height']);
 	}
 
-	#[DataProvider('legacyFilterProvider')]
-	public function testEveryLegacyFilterIsSupported(int $filter): void
+	#[DataProvider('legacy_filter_provider')]
+	public function test_every_legacy_filter_is_supported(int $filter): void
 	{
 		// The whole point of the compatibility layer: none of these may
 		// fatal, regardless of the ImageMagick major version or the
@@ -309,7 +310,10 @@ class ImagickFiltersTest extends TestCase
 		self::assertSame(375, $this->thumb->getCurrentDimensions()['height']);
 	}
 
-	public static function legacyFilterProvider(): array
+	/**
+	 * @return array<string, array{0: int}>
+	 */
+	public static function legacy_filter_provider(): array
 	{
 		return [
 			'point'           => [Imagick::FILTER_POINT],
@@ -335,16 +339,16 @@ class ImagickFiltersTest extends TestCase
 	 * uniformly ~0, which would make a "the image changed" assertion
 	 * flaky, whereas a hard edge guarantees a large response.
 	 */
-	#[DataProvider('pixelChangingFilterProvider')]
-	public function testLegacyFilterChangesPixels(int $filter, string $label): void
+	#[DataProvider('pixel_changing_filter_provider')]
+	public function test_legacy_filter_changes_pixels(int $filter, string $label): void
 	{
-		$thumb = $this->makeEdgeThumb();
+		$thumb = $this->make_edge_thumb();
 
-		$before = $this->sampleGrid($thumb->getOldImage());
+		$before = $this->sample_grid($thumb->getOldImage());
 
 		$thumb->imageFilter($filter);
 
-		$after = $this->sampleGrid($thumb->getOldImage());
+		$after = $this->sample_grid($thumb->getOldImage());
 
 		self::assertNotSame(
 			$before,
@@ -353,7 +357,10 @@ class ImagickFiltersTest extends TestCase
 			);
 	}
 
-	public static function pixelChangingFilterProvider(): array
+	/**
+	 * @return array<string, array{0: int, 1: string}>
+	 */
+	public static function pixel_changing_filter_provider(): array
 	{
 		return [
 			'edgedetect'      => [Imagick::FILTER_EDGEDETECT, 'edge-detect'],
@@ -369,18 +376,18 @@ class ImagickFiltersTest extends TestCase
 		];
 	}
 
-	public function testPointFilterIsANoOp(): void
+	public function test_point_filter_is_a_no_op(): void
 	{
-		$before = $this->sampleGrid($this->thumb->getOldImage());
+		$before = $this->sample_grid($this->thumb->getOldImage());
 
 		$this->thumb->imageFilter(Imagick::FILTER_POINT);
 
-		$after = $this->sampleGrid($this->thumb->getOldImage());
+		$after = $this->sample_grid($this->thumb->getOldImage());
 
 		self::assertSame($before, $after);
 	}
 
-	public function testCellularFilterIsRejected(): void
+	public function test_cellular_filter_is_rejected(): void
 	{
 		$this->expectException(InvalidArgumentException::class);
 		$this->expectExceptionMessage('CELLULAR');
@@ -388,20 +395,20 @@ class ImagickFiltersTest extends TestCase
 		$this->thumb->imageFilter(Imagick::FILTER_CELLULAR);
 	}
 
-	public function testGaussianFilterAcceptsNumericRadiusAndSigma(): void
+	public function test_gaussian_filter_accepts_numeric_radius_and_sigma(): void
 	{
-		$before = $this->sampleGrid($this->thumb->getOldImage());
+		$before = $this->sample_grid($this->thumb->getOldImage());
 
 		// radius / sigma are real numbers rather than bools, so the
 		// requested blur strength is actually honoured.
 		$this->thumb->imageFilter(Imagick::FILTER_GAUSSIAN, 3, 3);
 
-		$after = $this->sampleGrid($this->thumb->getOldImage());
+		$after = $this->sample_grid($this->thumb->getOldImage());
 
 		self::assertNotSame($before, $after);
 	}
 
-	public function testUnknownFilterThrows(): void
+	public function test_unknown_filter_throws(): void
 	{
 		$this->expectException(InvalidArgumentException::class);
 		$this->expectExceptionMessage('Unknown Imagick filter');
@@ -413,7 +420,7 @@ class ImagickFiltersTest extends TestCase
 	 * The image must survive a convolution filter completely intact: right
 	 * geometry, and still a decodable JPEG.
 	 */
-	public function testTheImageRemainsValidAfterAConvolutionFilter(): void
+	public function test_the_image_remains_valid_after_a_convolution_filter(): void
 	{
 		$this->thumb->imageFilter(Imagick::FILTER_SOBEL);
 
@@ -433,9 +440,9 @@ class ImagickFiltersTest extends TestCase
 	 * Returns a fresh Imagick backed by a 60x60 image with a hard vertical
 	 * edge down the middle.
 	 */
-	private function makeEdgeThumb(): Imagick
+	private function make_edge_thumb(): Imagick
 	{
-		return new Imagick($this->createEdgeTestImage());
+		return new Imagick($this->create_edge_test_image());
 	}
 
 	/**
@@ -446,11 +453,12 @@ class ImagickFiltersTest extends TestCase
 	 * half-written file from an interrupted run is never picked up by the
 	 * cache check below.
 	 */
-	private function createEdgeTestImage(): string
+	private function create_edge_test_image(): string
 	{
 		$path = sys_get_temp_dir() . '/phpthumb_edge_test_v1.png';
 
-		if (is_file($path)) {
+		if (is_file($path))
+		{
 			return $path;
 		}
 
@@ -484,14 +492,16 @@ class ImagickFiltersTest extends TestCase
 	 *
 	 * @return array<int, array{0: int, 1: int, 2: int}>
 	 */
-	private function sampleGrid(\Imagick $img): array
+	private function sample_grid(\Imagick $img): array
 	{
 		$w = $img->getImageWidth();
 		$h = $img->getImageHeight();
 
 		$samples = [];
-		for ($y = 0; $y < $h; $y += 2) {
-			for ($x = 0; $x < $w; $x += 2) {
+		for ($y = 0; $y < $h; $y += 2)
+		{
+			for ($x = 0; $x < $w; $x += 2)
+			{
 				$color = $img->getImagePixelColor($x, $y)->getColor();
 				$samples[] = [
 					(int) $color['r'],
@@ -506,7 +516,7 @@ class ImagickFiltersTest extends TestCase
 
 	// ---------------- chaining ----------------
 
-	public function testFiltersChainable(): void
+	public function test_filters_chainable(): void
 	{
 		$result = $this->thumb
 			->resize(200, 0)

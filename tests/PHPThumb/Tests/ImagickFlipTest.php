@@ -7,122 +7,123 @@ use PHPUnit\Framework\TestCase;
 
 class ImagickFlipTest extends TestCase
 {
-    protected Imagick $thumb;
+	protected Imagick $thumb;
 
-    protected function setUp(): void
-    {
-        if (!extension_loaded('imagick')) {
-            $this->markTestSkipped('ext-imagick is not available');
-        }
+	protected function setUp(): void
+	{
+		if (!extension_loaded('imagick'))
+		{
+			$this->markTestSkipped('ext-imagick is not available');
+		}
 
-        $this->thumb = new Imagick(__DIR__ . '/../../resources/test.jpg');
-    }
+		$this->thumb = new Imagick(__DIR__ . '/../../resources/test.jpg');
+	}
 
-    public function testFlipHorizontalReturnsSelf(): void
-    {
-        self::assertInstanceOf(Imagick::class, $this->thumb->flip('horizontal'));
-    }
+	public function test_flip_horizontal_returns_self(): void
+	{
+		self::assertInstanceOf(Imagick::class, $this->thumb->flip('horizontal'));
+	}
 
-    public function testFlipHorizontalChangesPixels(): void
-    {
-    	$h = $this->thumb->getCurrentDimensions()['height'];
-    	$mid_y = (int) ($h / 2);
+	public function test_flip_horizontal_changes_pixels(): void
+	{
+		$h = $this->thumb->getCurrentDimensions()['height'];
+		$mid_y = (int) ($h / 2);
 
-    	$before = $this->thumb->getOldImage()
-    	->getImagePixelColor(5, $mid_y)
-    	->getColor();
+		$before = $this->thumb->getOldImage()
+		->getImagePixelColor(5, $mid_y)
+		->getColor();
 
-    	$this->thumb->flip('horizontal');
+		$this->thumb->flip('horizontal');
 
-    	$w = $this->thumb->getCurrentDimensions()['width'];
-    	$after = $this->thumb->getOldImage()
-    	->getImagePixelColor($w - 6, $mid_y)
-    	->getColor();
+		$w = $this->thumb->getCurrentDimensions()['width'];
+		$after = $this->thumb->getOldImage()
+		->getImagePixelColor($w - 6, $mid_y)
+		->getColor();
 
 
-        self::assertEqualsWithDelta((int) $before['r'], (int) $after['r'], 5);
-        self::assertEqualsWithDelta((int) $before['g'], (int) $after['g'], 5);
-        self::assertEqualsWithDelta((int) $before['b'], (int) $after['b'], 5);
-    }
+		self::assertEqualsWithDelta((int) $before['r'], (int) $after['r'], 5);
+		self::assertEqualsWithDelta((int) $before['g'], (int) $after['g'], 5);
+		self::assertEqualsWithDelta((int) $before['b'], (int) $after['b'], 5);
+	}
 
-    public function testFlipVerticalSwapsRows(): void
-    {
-        $before = $this->thumb->getOldImage()
-            ->getImagePixelColor(50, 5)
-            ->getColor();
+	public function test_flip_vertical_swaps_rows(): void
+	{
+		$before = $this->thumb->getOldImage()
+			->getImagePixelColor(50, 5)
+			->getColor();
 
-        $this->thumb->flip('vertical');
+		$this->thumb->flip('vertical');
 
-        $h = $this->thumb->getCurrentDimensions()['height'];
-        $after = $this->thumb->getOldImage()
-            ->getImagePixelColor(50, $h - 5)
-            ->getColor();
+		$h = $this->thumb->getCurrentDimensions()['height'];
+		$after = $this->thumb->getOldImage()
+			->getImagePixelColor(50, $h - 5)
+			->getColor();
 
-        self::assertEqualsWithDelta((int) $before['r'], (int) $after['r'], 5);
-        self::assertEqualsWithDelta((int) $before['g'], (int) $after['g'], 5);
-        self::assertEqualsWithDelta((int) $before['b'], (int) $after['b'], 5);
-    }
+		self::assertEqualsWithDelta((int) $before['r'], (int) $after['r'], 5);
+		self::assertEqualsWithDelta((int) $before['g'], (int) $after['g'], 5);
+		self::assertEqualsWithDelta((int) $before['b'], (int) $after['b'], 5);
+	}
 
-    public function testFlipBothEquivalentToRotate180(): void
-    {
-        $a = new Imagick(__DIR__ . '/../../resources/test.jpg');
-        $b = new Imagick(__DIR__ . '/../../resources/test.jpg');
+	public function test_flip_both_equivalent_to_rotate180(): void
+	{
+		$a = new Imagick(__DIR__ . '/../../resources/test.jpg');
+		$b = new Imagick(__DIR__ . '/../../resources/test.jpg');
 
-        $a->flip('both');
-        $b->rotateImageNDegrees(180);
+		$a->flip('both');
+		$b->rotateImageNDegrees(180);
 
-        self::assertSame($a->getCurrentDimensions()['width'],  $b->getCurrentDimensions()['width']);
-        self::assertSame($a->getCurrentDimensions()['height'], $b->getCurrentDimensions()['height']);
+		self::assertSame($a->getCurrentDimensions()['width'],  $b->getCurrentDimensions()['width']);
+		self::assertSame($a->getCurrentDimensions()['height'], $b->getCurrentDimensions()['height']);
 
-        $aImg = $a->getOldImage();
-        $bImg = $b->getOldImage();
-        $aPx = $aImg->getImagePixelColor(100, 100)->getColor();
-        $bPx = $bImg->getImagePixelColor(100, 100)->getColor();
+		$a_img = $a->getOldImage();
+		$b_img = $b->getOldImage();
+		$a_px = $a_img->getImagePixelColor(100, 100)->getColor();
+		$b_px = $b_img->getImagePixelColor(100, 100)->getColor();
 
-        self::assertEqualsWithDelta((int) $aPx['r'], (int) $bPx['r'], 5);
-        self::assertEqualsWithDelta((int) $aPx['g'], (int) $bPx['g'], 5);
-        self::assertEqualsWithDelta((int) $aPx['b'], (int) $bPx['b'], 5);
-    }
+		self::assertEqualsWithDelta((int) $a_px['r'], (int) $b_px['r'], 5);
+		self::assertEqualsWithDelta((int) $a_px['g'], (int) $b_px['g'], 5);
+		self::assertEqualsWithDelta((int) $a_px['b'], (int) $b_px['b'], 5);
+	}
 
-    public function testFlipPreservesDimensions(): void
-    {
-        $w = $this->thumb->getCurrentDimensions()['width'];
-        $h = $this->thumb->getCurrentDimensions()['height'];
+	public function test_flip_preserves_dimensions(): void
+	{
+		$w = $this->thumb->getCurrentDimensions()['width'];
+		$h = $this->thumb->getCurrentDimensions()['height'];
 
-        $this->thumb->flip('horizontal');
+		$this->thumb->flip('horizontal');
 
-        self::assertSame($w, $this->thumb->getCurrentDimensions()['width']);
-        self::assertSame($h, $this->thumb->getCurrentDimensions()['height']);
-    }
+		self::assertSame($w, $this->thumb->getCurrentDimensions()['width']);
+		self::assertSame($h, $this->thumb->getCurrentDimensions()['height']);
+	}
 
-    public function testFlipAcceptsAliases(): void
-    {
-        self::assertInstanceOf(Imagick::class, $this->thumb->flip('h'));
-        self::assertInstanceOf(Imagick::class, $this->thumb->flip('v'));
-        self::assertInstanceOf(Imagick::class, $this->thumb->flip('hv'));
-        self::assertInstanceOf(Imagick::class, $this->thumb->flip('lr'));
-        self::assertInstanceOf(Imagick::class, $this->thumb->flip('tb'));
-    }
+	public function test_flip_accepts_aliases(): void
+	{
+		self::assertInstanceOf(Imagick::class, $this->thumb->flip('h'));
+		self::assertInstanceOf(Imagick::class, $this->thumb->flip('v'));
+		self::assertInstanceOf(Imagick::class, $this->thumb->flip('hv'));
+		self::assertInstanceOf(Imagick::class, $this->thumb->flip('lr'));
+		self::assertInstanceOf(Imagick::class, $this->thumb->flip('tb'));
+	}
 
-    public function testFlipInvalidDirectionThrows(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->thumb->flip('diagonal');
-    }
+	public function test_flip_invalid_direction_throws(): void
+	{
+		$this->expectException(InvalidArgumentException::class);
+		$this->thumb->flip('diagonal');
+	}
 
-    public function testFlipDefaultIsHorizontal(): void
-    {
-        $a = new Imagick(__DIR__ . '/../../resources/test.jpg');
-        $b = new Imagick(__DIR__ . '/../../resources/test.jpg');
+	public function test_flip_default_is_horizontal(): void
+	{
+		$a = new Imagick(__DIR__ . '/../../resources/test.jpg');
+		$b = new Imagick(__DIR__ . '/../../resources/test.jpg');
 
-        $a->flip();
-        $b->flip('horizontal');
+		$a->flip();
+		$b->flip('horizontal');
 
-        $aPx = $a->getOldImage()->getImagePixelColor(10, 10)->getColor();
-        $bPx = $b->getOldImage()->getImagePixelColor(10, 10)->getColor();
+		$a_px = $a->getOldImage()->getImagePixelColor(10, 10)->getColor();
+		$b_px = $b->getOldImage()->getImagePixelColor(10, 10)->getColor();
 
-        self::assertEqualsWithDelta((int) $aPx['r'], (int) $bPx['r'], 5);
-        self::assertEqualsWithDelta((int) $aPx['g'], (int) $bPx['g'], 5);
-        self::assertEqualsWithDelta((int) $aPx['b'], (int) $bPx['b'], 5);
-    }
+		self::assertEqualsWithDelta((int) $a_px['r'], (int) $b_px['r'], 5);
+		self::assertEqualsWithDelta((int) $a_px['g'], (int) $b_px['g'], 5);
+		self::assertEqualsWithDelta((int) $a_px['b'], (int) $b_px['b'], 5);
+	}
 }

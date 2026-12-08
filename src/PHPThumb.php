@@ -111,8 +111,20 @@ abstract class PHPThumb
 
 	/**
 	 * An array of attached plugins to execute in order.
+	 *
+	 * @var list<PluginInterface>
 	 */
 	protected array $plugins;
+
+	/**
+	 * The options currently in effect for this instance.
+	 *
+	 * The concrete backends fill this in from setOptions(); the base class
+	 * only reads a couple of keys (e.g. 'sharpenAmount') itself.
+	 *
+	 * @var array<string, mixed>
+	 */
+	protected array $options = [];
 
 	/**
 	 * Whether the plugin stack has already been executed for this instance.
@@ -122,12 +134,17 @@ abstract class PHPThumb
 	protected bool $plugins_executed = false;
 
 
+	/**
+	 * @param string                 $file_name The image to manipulate.
+	 * @param array<string, mixed>   $options   Backend-specific options.
+	 * @param list<PluginInterface>  $plugins   Plugins to execute on show()/save().
+	 */
 	public function __construct(string $file_name, array $options = [], array $plugins = [])
 	{
 		$this->file_name	= $file_name;
 		$this->remote_image	= false;
 
-		if(!$this->validateRequestedResource($file_name))
+		if(!$this->validate_requested_resource($file_name))
 		{
 			throw new InvalidArgumentException('Image file not found: ' . $file_name);
 		}
@@ -137,14 +154,17 @@ abstract class PHPThumb
 		$this->plugins = $plugins;
 	}
 
-	abstract public function setOptions(array $options = []);
+	/**
+	 * @param array<string, mixed> $options
+	 */
+	abstract public function setOptions(array $options = []): static;
 
 	/**
 	 * Check the provided filename/url. If it is an url, validate that it is properly
 	 * formatted. If it is a file, check to make sure that it actually exists on the
 	 * filesystem. If it is neither, it may be the raw bytes of an image.
 	 */
-	protected function validateRequestedResource(string $filename): bool
+	protected function validate_requested_resource(string $filename): bool
 	{
 		if (false !== filter_var($filename, FILTER_VALIDATE_URL))
 		{
@@ -162,7 +182,7 @@ abstract class PHPThumb
 
 		// Neither a path nor a URL: the source may be the raw bytes of an
 		// image (a database blob, a data URI payload, an upload).
-		if ($this->looksLikeImageBytes($filename))
+		if ($this->looks_like_image_bytes($filename))
 		{
 			$this->raw_image = true;
 			return true;
@@ -186,14 +206,14 @@ abstract class PHPThumb
 	 * produces the familiar "Image file not found" error rather than a
 	 * confusing format error.
 	 */
-	protected function looksLikeImageBytes(string $data): bool
+	protected function looks_like_image_bytes(string $data): bool
 	{
 		if ($data === '')
 		{
 			return false;
 		}
 
-		if ($this->sniffImageFormat($data) !== null)
+		if ($this->sniff_image_format($data) !== null)
 		{
 			return true;
 		}
@@ -218,7 +238,7 @@ abstract class PHPThumb
 	 * @return string|null The canonical format name, or null when the data
 	 *                     does not match a known signature.
 	 */
-	protected function sniffImageFormat(string $data): ?string
+	protected function sniff_image_format(string $data): ?string
 	{
 		$length = strlen($data);
 
@@ -370,7 +390,7 @@ abstract class PHPThumb
 	 * @throws InvalidArgumentException If the supplied amount — or the
 	 *                                  'sharpenAmount' option — is out of range.
 	 */
-	protected function resolveSharpenAmount(?int $amount): int
+	protected function resolve_sharpen_amount(?int $amount): int
 	{
 		if ($amount !== null)
 		{
@@ -384,7 +404,7 @@ abstract class PHPThumb
 			return $amount;
 		}
 
-		$configured = (int) ($this->options['sharpenAmount'] ?? 50);
+		$configured = $this->resolve_sharpen_amount_option();
 
 		if ($configured < 0 || $configured > 100)
 		{
@@ -394,6 +414,30 @@ abstract class PHPThumb
 		}
 
 		return $configured;
+	}
+
+	/**
+	 * Reads the 'sharpenAmount' option as an integer.
+	 *
+	 * The option is user-supplied, so it may hold anything; a non-numeric
+	 * value is treated as "not supplied" and the documented default of 50
+	 * applies.
+	 */
+	private function resolve_sharpen_amount_option(): int
+	{
+		$raw = $this->options['sharpenAmount'] ?? 50;
+
+		if (is_int($raw))
+		{
+			return $raw;
+		}
+
+		if (is_float($raw) || (is_string($raw) && is_numeric($raw)))
+		{
+			return (int) $raw;
+		}
+
+		return 50;
 	}
 
 	/**
@@ -410,7 +454,7 @@ abstract class PHPThumb
 	 * The flag is set *before* the plugins run, so a plugin that throws
 	 * cannot cause the stack to be re-applied on a later call.
 	 */
-	protected function executePlugins(): void
+	protected function execute_plugins(): void
 	{
 		if ($this->plugins_executed)
 		{
@@ -467,7 +511,7 @@ abstract class PHPThumb
 	 * Applies a named quality preset to this instance.
 	 *
 	 * The preset sets every quality option the backend actually supports
-	 * (see qualityOptionMap()), so applying one never leaves an option the
+	 * (see quality_option_map()), so applying one never leaves an option the
 	 * backend ignores behind.
 	 *
 	 * Example:
@@ -483,7 +527,7 @@ abstract class PHPThumb
 	 */
 	public function setQualityPreset(string $preset): static
 	{
-		$this->setOptions($this->qualityPresetOptions($preset));
+		$this->setOptions($this->quality_preset_options($preset));
 
 		return $this;
 	}
@@ -493,7 +537,7 @@ abstract class PHPThumb
 	 * this backend actually understands.
 	 *
 	 * The preset matrix (self::QUALITY_PRESETS) is keyed by lowercase
-	 * format name ('jpeg', 'webp', 'avif', 'jxl'), while qualityOptionMap()
+	 * format name ('jpeg', 'webp', 'avif', 'jxl'), while quality_option_map()
 	 * is keyed by the canonical format name ('JPEG', 'WEBP', 'AVIF', 'JXL').
 	 * The lookup below normalises the case so a backend can use either
 	 * spelling; without it every preset silently expands to an empty option
@@ -504,12 +548,12 @@ abstract class PHPThumb
 	 *
 	 * @throws InvalidArgumentException For an unknown preset name.
 	 */
-	protected function qualityPresetOptions(string $preset): array
+	protected function quality_preset_options(string $preset): array
 	{
 		$values = self::getQualityPreset($preset);
 
 		$options = [];
-		foreach ($this->qualityOptionMap() as $format => $option_key)
+		foreach ($this->quality_option_map() as $format => $option_key)
 		{
 			$key = strtolower(trim((string) $format));
 
@@ -529,14 +573,180 @@ abstract class PHPThumb
 	 * Backends override this to declare which formats they can actually
 	 * encode, so a preset never sets an option the backend ignores.
 	 *
-	 * The keys may be written in any case — qualityPresetOptions() lowercases
+	 * The keys may be written in any case — quality_preset_options() lowercases
 	 * them before matching against the preset matrix — but the canonical
 	 * upper-case spelling ('JPEG', 'WEBP', 'AVIF', 'JXL') is preferred.
 	 *
 	 * @return array<string, string> canonical format name => option key
 	 */
-	protected function qualityOptionMap(): array
+	protected function quality_option_map(): array
 	{
 		return [];
 	}
+
+	#################################
+	# ----- OPTION COERCION ------- #
+	#################################
+
+	/**
+	 * Converts an arbitrary option value to an integer.
+	 *
+	 * Mirrors PHP's own (int) cast for the scalar types; anything else
+	 * (arrays, objects, resources) becomes 0 rather than raising a warning.
+	 */
+	protected function to_integer(mixed $value): int
+	{
+		if (is_int($value))
+		{
+			return $value;
+		}
+
+		if (is_float($value))
+		{
+			return (int) $value;
+		}
+
+		if (is_string($value))
+		{
+			return (int) $value;
+		}
+
+		if (is_bool($value))
+		{
+			return $value ? 1 : 0;
+		}
+
+		return 0;
+	}
+
+	/**
+	 * Converts an arbitrary option value to a float.
+	 *
+	 * Mirrors PHP's own (float) cast for the scalar types; anything else
+	 * becomes 0.0 rather than raising a warning.
+	 */
+	protected function to_float(mixed $value): float
+	{
+		if (is_int($value))
+		{
+			return (float) $value;
+		}
+
+		if (is_float($value))
+		{
+			return $value;
+		}
+
+		if (is_string($value))
+		{
+			return (float) $value;
+		}
+
+		if (is_bool($value))
+		{
+			return $value ? 1.0 : 0.0;
+		}
+
+		return 0.0;
+	}
+
+	/**
+	 * Converts an arbitrary option value to a string.
+	 *
+	 * Mirrors PHP's own (string) cast for the scalar types; anything else
+	 * becomes an empty string rather than raising a warning.
+	 */
+	protected function to_string_value(mixed $value): string
+	{
+		if (is_string($value))
+		{
+			return $value;
+		}
+
+		if (is_int($value))
+		{
+			return (string) $value;
+		}
+
+		if (is_float($value))
+		{
+			return (string) $value;
+		}
+
+		if (is_bool($value))
+		{
+			return $value ? '1' : '';
+		}
+
+		return '';
+	}
+
+	/**
+	 * Converts an arbitrary option value to a boolean.
+	 *
+	 * Mirrors PHP's own (bool) cast for the scalar types.
+	 */
+	protected function to_boolean(mixed $value): bool
+	{
+		if (is_bool($value))
+		{
+			return $value;
+		}
+
+		if (is_int($value))
+		{
+			return $value !== 0;
+		}
+
+		if (is_float($value))
+		{
+			return $value !== 0.0;
+		}
+
+		if (is_string($value))
+		{
+			return $value !== '' && $value !== '0';
+		}
+
+		return false;
+	}
+
+	/**
+	 * Clamps an arbitrary value to a valid 0-255 colour channel.
+	 *
+	 * @return int<0, 255>
+	 */
+	protected function clamp_color_channel(mixed $value): int
+	{
+		return max(0, min(255, $this->to_integer($value)));
+	}
+
+
+	/**
+	 * Reads an [r, g, b] colour option, falling back to the supplied default.
+	 *
+	 * The value is clamped to a valid 0-255 range for every channel, so
+	 * the result can be handed straight to an image API.
+	 *
+	 * @param array{0: int, 1: int, 2: int} $default
+	 * @return array{0: int<0, 255>, 1: int<0, 255>, 2: int<0, 255>}
+	 */
+	public function option_rgb(string $key, array $default): array
+	{
+		$value = $this->options[$key] ?? null;
+
+		if (!is_array($value))
+		{
+			$value = $default;
+		}
+
+		$components = array_values($value);
+
+		return [
+			0 => $this->clamp_color_channel($components[0] ?? $default[0]),
+			1 => $this->clamp_color_channel($components[1] ?? $default[1]),
+			2 => $this->clamp_color_channel($components[2] ?? $default[2]),
+		];
+	}
+
 }

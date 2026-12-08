@@ -15,7 +15,7 @@ class GDLoadTest extends TestCase
 		$this->thumb = new GD(__DIR__ . '/../../resources/test.jpg');
 	}
 
-	public function testLoadFile()
+	public function test_load_file(): void
 	{
 		self::assertSame(['width' => 500, 'height' => 375], $this->thumb->getCurrentDimensions());
 		self::assertSame([
@@ -38,19 +38,19 @@ class GDLoadTest extends TestCase
 		self::assertSame(__DIR__ . '/../../resources/test.jpg', $this->thumb->getFileName());
 	}
 
-	public function testSetFormat()
+	public function test_set_format(): void
 	{
 		$this->thumb->setFormat('PNG');
 		self::assertSame('PNG', $this->thumb->getFormat());
 	}
 
-	public function testSetFileName()
+	public function test_set_file_name(): void
 	{
 		$this->thumb->setFilename('mytest.jpg');
 		self::assertSame('mytest.jpg', $this->thumb->getFilename());
 	}
 
-	public function testLoadExternalImage()
+	public function test_load_external_image(): void
 	{
 		if (!getenv('RUN_NETWORK_TESTS'))
 		{
@@ -60,13 +60,13 @@ class GDLoadTest extends TestCase
 				);
 		}
 
-		$remoteThumb = new GD('https://raw.githubusercontent.com/PHPThumb/PHPThumb/master/tests/resources/test.jpg');
-		self::assertTrue($remoteThumb->getIsRemoteImage());
+		$remote_thumb = new GD('https://raw.githubusercontent.com/PHPThumb/PHPThumb/master/tests/resources/test.jpg');
+		self::assertTrue($remote_thumb->getIsRemoteImage());
 	}
 
-	public function testNonexistentFile()
+	public function test_nonexistent_file(): void
 	{
 		$this->expectException(InvalidArgumentException::class);
-		$madeupThumb = new GD('nosuchimage.jpg');
+		$madeup_thumb = new GD('nosuchimage.jpg');
 	}
 }

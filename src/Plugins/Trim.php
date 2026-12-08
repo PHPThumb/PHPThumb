@@ -29,7 +29,7 @@ use RuntimeException;
 class Trim implements PluginInterface
 {
 	/**
-	 * @var array<int, int> RGB color values [R, G, B]
+	 * @var array{0: int, 1: int, 2: int} RGB color values [R, G, B]
 	 */
 	protected array $color;
 
@@ -41,47 +41,81 @@ class Trim implements PluginInterface
 	/**
 	 * Trim constructor
 	 *
-	 * @param array<int, int> $color RGB color to trim as array [R, G, B] (0-255 each)
+	 * @param array<int, mixed> $color RGB color to trim as array [R, G, B] (0-255 each)
 	 * @param string $sides Sides to trim: 'T' (top), 'B' (bottom), 'L' (left), 'R' (right)
 	 * @throws InvalidArgumentException If color or sides are invalid
 	 */
 	public function __construct(array $color = [255, 255, 255], string $sides = 'TBLR')
 	{
-		if (!$this->validateColor($color)) {
+		$normalized = $this->normalize_color($color);
+
+		if ($normalized === null)
+		{
 			throw new InvalidArgumentException(
 				'Color must be an array of RGB color model parts [R, G, B] where each value is 0-255'
 			);
 		}
 
-		if (!$this->validateSides($sides)) {
+		if (!$this->validate_sides($sides))
+		{
 			throw new InvalidArgumentException(
 				'Sides must be a string containing any combination of T, B, L, and R'
 			);
 		}
 
-		$this->color  = $color;
+		$this->color  = $normalized;
 		$this->sides  = str_split($sides);
 	}
 
 	/**
 	 * Validates whether RGB color array is valid
 	 *
-	 * @param array<int, int|float> $colors Color array to validate
+	 * @param array<int, mixed> $colors Color array to validate
 	 * @return bool True if valid, false otherwise
 	 */
-	protected function validateColor(array $colors): bool
+	protected function validate_color(array $colors): bool
 	{
-		if (count($colors) !== 3) {
-			return false;
+		return $this->normalize_color($colors) !== null;
+	}
+
+	/**
+	 * Validates an RGB color array and converts it to integer channels.
+	 *
+	 * @param array<int, mixed> $colors Color array to normalise
+	 * @return array{0: int, 1: int, 2: int}|null The normalised colour, or null
+	 *                                     when the array is not a valid colour.
+	 */
+	protected function normalize_color(array $colors): ?array
+	{
+		if (count($colors) !== 3)
+		{
+			return null;
 		}
 
-		foreach ($colors as $color) {
-			if (!is_numeric($color) || $color < 0 || $color > 255) {
-				return false;
+		$normalized = [];
+
+		foreach (array_values($colors) as $color)
+		{
+			if (!is_numeric($color))
+			{
+				return null;
 			}
+
+			$channel = (float) $color;
+
+			if ($channel < 0 || $channel > 255)
+			{
+				return null;
+			}
+
+			$normalized[] = (int) $channel;
 		}
 
-		return true;
+		return [
+			$normalized[0],
+			$normalized[1],
+			$normalized[2],
+		];
 	}
 
 	/**
@@ -90,18 +124,21 @@ class Trim implements PluginInterface
 	 * @param string $sides_string Sides string to validate
 	 * @return bool True if valid, false otherwise
 	 */
-	protected function validateSides(string $sides_string): bool
+	protected function validate_sides(string $sides_string): bool
 	{
 		$sides = str_split($sides_string);
 
-		if (count($sides) === 0 || count($sides) > 4) {
+		if (count($sides) === 0 || count($sides) > 4)
+		{
 			return false;
 		}
 
 		$valid_sides = ['T', 'B', 'L', 'R'];
 
-		foreach ($sides as $side) {
-			if (!in_array($side, $valid_sides, true)) {
+		foreach ($sides as $side)
+		{
+			if (!in_array($side, $valid_sides, true))
+			{
 				return false;
 			}
 		}
@@ -114,12 +151,14 @@ class Trim implements PluginInterface
 	 */
 	public function execute(PHPThumb $phpthumb): PHPThumb
 	{
-		if ($phpthumb instanceof Imagick) {
-			return $this->executeImagick($phpthumb);
+		if ($phpthumb instanceof Imagick)
+		{
+			return $this->execute_imagick($phpthumb);
 		}
 
-		if ($phpthumb instanceof GD) {
-			return $this->executeGD($phpthumb);
+		if ($phpthumb instanceof GD)
+		{
+			return $this->execute_gd($phpthumb);
 		}
 
 		throw new InvalidArgumentException('Unsupported PHPThumb instance type');
@@ -142,14 +181,10 @@ class Trim implements PluginInterface
 	 * Imagick 3.x behaviour). So we compare against the user's 8-bit input
 	 * directly — no Quantum scaling needed.
 	 */
-	protected function executeImagick(Imagick $phpthumb): PHPThumb
+	protected function execute_imagick(Imagick $phpthumb): PHPThumb
 	{
 		$current_image      = $phpthumb->getOldImage();
 		$current_dimensions = $phpthumb->getCurrentDimensions();
-
-		if ($current_image === null) {
-			throw new RuntimeException('Image is not initialized');
-		}
 
 		$width  = $current_dimensions['width'];
 		$height = $current_dimensions['height'];
@@ -167,40 +202,52 @@ class Trim implements PluginInterface
 		$target_b = $this->color[2];
 
 		// ----- Detect top border -----
-		if (in_array('T', $this->sides, true)) {
-			for ($border_top = 0; $border_top < $height; $border_top++) {
-				if ($this->rowHasNonMatchingPixel($current_image, $width, $height, $border_top, $target_r, $target_g, $target_b)) {
+		if (in_array('T', $this->sides, true))
+		{
+			for ($border_top = 0; $border_top < $height; $border_top++)
+			{
+				if ($this->row_has_non_matching_pixel($current_image, $width, $height, $border_top, $target_r, $target_g, $target_b))
+				{
 					break;
 				}
 			}
 		}
 
 		// ----- Detect bottom border -----
-		if (in_array('B', $this->sides, true)) {
-			for ($border_bottom = 0; $border_bottom < $height; $border_bottom++) {
+		if (in_array('B', $this->sides, true))
+		{
+			for ($border_bottom = 0; $border_bottom < $height; $border_bottom++)
+			{
 				$y = $height - $border_bottom - 1;
 
-				if ($this->rowHasNonMatchingPixel($current_image, $width, $height, $y, $target_r, $target_g, $target_b)) {
+				if ($this->row_has_non_matching_pixel($current_image, $width, $height, $y, $target_r, $target_g, $target_b))
+				{
 					break;
 				}
 			}
 		}
 
 		// ----- Detect left border -----
-		if (in_array('L', $this->sides, true)) {
-			for ($border_left = 0; $border_left < $width; $border_left++) {
-				if ($this->columnHasNonMatchingPixel($current_image, $width, $height, $border_left, $target_r, $target_g, $target_b)) {
+		if (in_array('L', $this->sides, true))
+		{
+			for ($border_left = 0; $border_left < $width; $border_left++)
+			{
+				if ($this->column_has_non_matching_pixel($current_image, $width, $height, $border_left, $target_r, $target_g, $target_b))
+				{
 					break;
 				}
 			}
 		}
 
 		// ----- Detect right border -----
-		if (in_array('R', $this->sides, true)) {
-			for ($border_right = 0; $border_right < $width; $border_right++) {
+		if (in_array('R', $this->sides, true))
+		{
+			for ($border_right = 0; $border_right < $width; $border_right++)
+			{
 				$x = $width - $border_right - 1;
 
-				if ($this->columnHasNonMatchingPixel($current_image, $width, $height, $x, $target_r, $target_g, $target_b)) {
+				if ($this->column_has_non_matching_pixel($current_image, $width, $height, $x, $target_r, $target_g, $target_b))
+				{
 					break;
 				}
 			}
@@ -210,7 +257,8 @@ class Trim implements PluginInterface
 		$new_width  = $width  - $border_left - $border_right;
 		$new_height = $height - $border_top  - $border_bottom;
 
-		if ($new_width <= 0 || $new_height <= 0) {
+		if ($new_width <= 0 || $new_height <= 0)
+		{
 			throw new RuntimeException('Trim operation would result in empty image');
 		}
 
@@ -251,16 +299,11 @@ class Trim implements PluginInterface
 	 * canvas; palette sources (GIF) keep their palette and their transparent
 	 * colour index.
 	 */
-	protected function executeGD(GD $phpthumb): PHPThumb
+	protected function execute_gd(GD $phpthumb): PHPThumb
 	{
 		$current_image      = $phpthumb->getOldImage();
 		$current_dimensions = $phpthumb->getCurrentDimensions();
 		$options            = $phpthumb->getOptions();
-
-		if ($current_image === null)
-		{
-			throw new RuntimeException('Image is not initialized');
-		}
 
 		$width  = $current_dimensions['width'];
 		$height = $current_dimensions['height'];
@@ -279,7 +322,7 @@ class Trim implements PluginInterface
 		{
 			for ($border_top = 0; $border_top < $height; $border_top++)
 			{
-				if ($this->gdRowHasNonMatchingPixel($current_image, $width, $height, $border_top, $target_r, $target_g, $target_b))
+				if ($this->gd_row_has_non_matching_pixel($current_image, $width, $height, $border_top, $target_r, $target_g, $target_b))
 				{
 					break;
 				}
@@ -287,31 +330,40 @@ class Trim implements PluginInterface
 		}
 
 		// ----- Detect bottom border -----
-		if (in_array('B', $this->sides, true)) {
-			for ($border_bottom = 0; $border_bottom < $height; $border_bottom++) {
+		if (in_array('B', $this->sides, true))
+		{
+			for ($border_bottom = 0; $border_bottom < $height; $border_bottom++)
+			{
 				$y = $height - $border_bottom - 1;
 
-				if ($this->gdRowHasNonMatchingPixel($current_image, $width, $height, $y, $target_r, $target_g, $target_b)) {
+				if ($this->gd_row_has_non_matching_pixel($current_image, $width, $height, $y, $target_r, $target_g, $target_b))
+				{
 					break;
 				}
 			}
 		}
 
 		// ----- Detect left border -----
-		if (in_array('L', $this->sides, true)) {
-			for ($border_left = 0; $border_left < $width; $border_left++) {
-				if ($this->gdColumnHasNonMatchingPixel($current_image, $width, $height, $border_left, $target_r, $target_g, $target_b)) {
+		if (in_array('L', $this->sides, true))
+		{
+			for ($border_left = 0; $border_left < $width; $border_left++)
+			{
+				if ($this->gd_column_has_non_matching_pixel($current_image, $width, $height, $border_left, $target_r, $target_g, $target_b))
+				{
 					break;
 				}
 			}
 		}
 
 		// ----- Detect right border -----
-		if (in_array('R', $this->sides, true)) {
-			for ($border_right = 0; $border_right < $width; $border_right++) {
+		if (in_array('R', $this->sides, true))
+		{
+			for ($border_right = 0; $border_right < $width; $border_right++)
+			{
 				$x = $width - $border_right - 1;
 
-				if ($this->gdColumnHasNonMatchingPixel($current_image, $width, $height, $x, $target_r, $target_g, $target_b)) {
+				if ($this->gd_column_has_non_matching_pixel($current_image, $width, $height, $x, $target_r, $target_g, $target_b))
+				{
 					break;
 				}
 			}
@@ -321,26 +373,32 @@ class Trim implements PluginInterface
 		$new_width  = $width  - $border_left - $border_right;
 		$new_height = $height - $border_top  - $border_bottom;
 
-		if ($new_width <= 0 || $new_height <= 0) {
+		if ($new_width <= 0 || $new_height <= 0)
+		{
 			throw new RuntimeException('Trim operation would result in empty image');
 		}
 
 		// ----- Copy the trimmed region into a new image -----
-		if (imageistruecolor($current_image)) {
+		if (imageistruecolor($current_image))
+		{
 			$working_image = imagecreatetruecolor($new_width, $new_height);
-		} else {
+		}
+		else
+		{
 			// Palette source (GIF): keep the palette so the trimmed image
 			// still uses the original colours.
 			$working_image = imagecreate($new_width, $new_height);
-			imagepalettecopy($working_image, $current_image, 0, 0, 0, 0, $width, $height);
+			imagepalettecopy($working_image, $current_image);
 		}
 
-		if ($working_image === false) {
+		if ($working_image === false)
+		{
 			throw new RuntimeException('Failed to create canvas for trim operation');
 		}
 
 		// PNG sources keep their alpha channel.
-		if ($phpthumb->getFormat() === 'PNG' && ($options['preserveAlpha'] ?? true) === true) {
+		if ($phpthumb->getFormat() === 'PNG' && ($options['preserveAlpha'] ?? true) === true)
+		{
 			imagealphablending($working_image, false);
 			imagesavealpha($working_image, true);
 		}
@@ -354,10 +412,12 @@ class Trim implements PluginInterface
 			);
 
 		// Palette sources keep their transparent colour index.
-		if (!imageistruecolor($current_image) && ($options['preserveTransparency'] ?? true) === true) {
+		if (!imageistruecolor($current_image) && ($options['preserveTransparency'] ?? true) === true)
+		{
 			$transparent = imagecolortransparent($current_image);
 
-			if ($transparent >= 0) {
+			if ($transparent >= 0)
+			{
 				imagecolortransparent($working_image, $transparent);
 			}
 		}
@@ -377,7 +437,7 @@ class Trim implements PluginInterface
 	 * match the trim colour (RGB only; fully transparent pixels count as a
 	 * match).
 	 */
-	protected function gdRowHasNonMatchingPixel(
+	protected function gd_row_has_non_matching_pixel(
 		\GdImage $image,
 		int $width,
 		int $height,
@@ -385,17 +445,21 @@ class Trim implements PluginInterface
 		int $target_r,
 		int $target_g,
 		int $target_b
-		): bool {
-			for ($x = 0; $x < $width; $x++) {
-				[$r, $g, $b, $a] = $this->gdPixelRgba($image, $x, $y);
+		): bool
+		{
+			for ($x = 0; $x < $width; $x++)
+			{
+				[$r, $g, $b, $a] = $this->gd_pixel_rgba($image, $x, $y);
 
 				// Fully transparent pixels carry no visual content, so they always
 				// count as a match (and can therefore be trimmed away).
-				if ($a === 127) {
+				if ($a === 127)
+				{
 					continue;
 				}
 
-				if ($r !== $target_r || $g !== $target_g || $b !== $target_b) {
+				if ($r !== $target_r || $g !== $target_g || $b !== $target_b)
+				{
 					return true;
 				}
 			}
@@ -408,7 +472,7 @@ class Trim implements PluginInterface
 	 * NOT match the trim colour (RGB only; fully transparent pixels count as
 	 * a match).
 	 */
-	protected function gdColumnHasNonMatchingPixel(
+	protected function gd_column_has_non_matching_pixel(
 		\GdImage $image,
 		int $width,
 		int $height,
@@ -416,15 +480,19 @@ class Trim implements PluginInterface
 		int $target_r,
 		int $target_g,
 		int $target_b
-		): bool {
-			for ($y = 0; $y < $height; $y++) {
-				[$r, $g, $b, $a] = $this->gdPixelRgba($image, $x, $y);
+		): bool
+		{
+			for ($y = 0; $y < $height; $y++)
+			{
+				[$r, $g, $b, $a] = $this->gd_pixel_rgba($image, $x, $y);
 
-				if ($a === 127) {
+				if ($a === 127)
+				{
 					continue;
 				}
 
-				if ($r !== $target_r || $g !== $target_g || $b !== $target_b) {
+				if ($r !== $target_r || $g !== $target_g || $b !== $target_b)
+				{
 					return true;
 				}
 			}
@@ -441,11 +509,19 @@ class Trim implements PluginInterface
 	 *
 	 * @return array{0: int, 1: int, 2: int, 3: int}
 	 */
-	protected function gdPixelRgba(\GdImage $image, int $x, int $y): array
+	protected function gd_pixel_rgba(\GdImage $image, int $x, int $y): array
 	{
 		$color = imagecolorat($image, $x, $y);
 
-		if (imageistruecolor($image)) {
+		if ($color === false)
+		{
+			throw new RuntimeException(
+				'Could not read the pixel at ' . $x . ', ' . $y
+				);
+		}
+
+		if (imageistruecolor($image))
+		{
 			return [
 				($color >> 16) & 0xFF,
 				($color >> 8) & 0xFF,
@@ -468,7 +544,7 @@ class Trim implements PluginInterface
 	 * Returns true if the given row contains at least one pixel that does NOT
 	 * match the trim colour (RGB only, no alpha considered).
 	 */
-	protected function rowHasNonMatchingPixel(
+	protected function row_has_non_matching_pixel(
 		\Imagick $image,
 		int $width,
 		int $height,
@@ -476,17 +552,31 @@ class Trim implements PluginInterface
 		int $target_r,
 		int $target_g,
 		int $target_b
-		): bool {
+		): bool
+		{
 			$pixel_iterator = $image->getPixelRegionIterator(0, $y, $width, 1);
 
-			foreach ($pixel_iterator as $row) {
-				foreach ($row as $pixel) {
+			foreach ($pixel_iterator as $row)
+			{
+				if (!is_array($row))
+				{
+					continue;
+				}
+
+				foreach ($row as $pixel)
+				{
+					if (!$pixel instanceof \ImagickPixel)
+					{
+						continue;
+					}
+
 					$colors = $pixel->getColor();
 
 					// getColor() returns RGB as int in [0, 255]. Compare directly.
 					if ($colors['r'] !== $target_r
 						|| $colors['g'] !== $target_g
-						|| $colors['b'] !== $target_b) {
+						|| $colors['b'] !== $target_b)
+						{
 							$pixel_iterator->clear();
 							return true;
 						}
@@ -501,7 +591,7 @@ class Trim implements PluginInterface
 	 * Returns true if the given column contains at least one pixel that does NOT
 	 * match the trim colour (RGB only, no alpha considered).
 	 */
-	protected function columnHasNonMatchingPixel(
+	protected function column_has_non_matching_pixel(
 		\Imagick $image,
 		int $width,
 		int $height,
@@ -509,16 +599,30 @@ class Trim implements PluginInterface
 		int $target_r,
 		int $target_g,
 		int $target_b
-		): bool {
+		): bool
+		{
 			$pixel_iterator = $image->getPixelRegionIterator($x, 0, 1, $height);
 
-			foreach ($pixel_iterator as $col) {
-				foreach ($col as $pixel) {
+			foreach ($pixel_iterator as $col)
+			{
+				if (!is_array($col))
+				{
+					continue;
+				}
+
+				foreach ($col as $pixel)
+				{
+					if (!$pixel instanceof \ImagickPixel)
+					{
+						continue;
+					}
+
 					$colors = $pixel->getColor();
 
 					if ($colors['r'] !== $target_r
 						|| $colors['g'] !== $target_g
-						|| $colors['b'] !== $target_b) {
+						|| $colors['b'] !== $target_b)
+						{
 							$pixel_iterator->clear();
 							return true;
 						}

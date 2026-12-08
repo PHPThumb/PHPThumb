@@ -38,7 +38,7 @@ class RawBytesTest extends TestCase
 
 	// ---------------- GD ----------------
 
-	public function testGdAcceptsRawJpegBytes(): void
+	public function test_gd_accepts_raw_jpeg_bytes(): void
 	{
 		$thumb = new GD($this->bytes('test.jpg'));
 
@@ -47,7 +47,7 @@ class RawBytesTest extends TestCase
 		self::assertSame(375, $thumb->getCurrentDimensions()['height']);
 	}
 
-	public function testGdAcceptsRawPngBytes(): void
+	public function test_gd_accepts_raw_png_bytes(): void
 	{
 		$thumb = new GD($this->bytes('test.png'));
 
@@ -55,16 +55,17 @@ class RawBytesTest extends TestCase
 		self::assertSame(500, $thumb->getCurrentDimensions()['width']);
 	}
 
-	public function testGdAcceptsRawGifBytes(): void
+	public function test_gd_accepts_raw_gif_bytes(): void
 	{
 		$thumb = new GD($this->bytes('test.gif'));
 
 		self::assertSame('GIF', $thumb->getFormat());
 	}
 
-	public function testGdAcceptsRawWebpBytes(): void
+	public function test_gd_accepts_raw_webp_bytes(): void
 	{
-		if (!function_exists('imagecreatefromwebp')) {
+		if (!function_exists('imagecreatefromwebp'))
+		{
 			$this->markTestSkipped('ext-gd was built without WebP support');
 		}
 
@@ -73,7 +74,7 @@ class RawBytesTest extends TestCase
 		self::assertSame('WEBP', $thumb->getFormat());
 	}
 
-	public function testGdRawBytesCanBeManipulated(): void
+	public function test_gd_raw_bytes_can_be_manipulated(): void
 	{
 		$thumb = new GD($this->bytes('test.jpg'));
 		$thumb->resize(200, 0);
@@ -81,22 +82,26 @@ class RawBytesTest extends TestCase
 		self::assertSame(200, $thumb->getCurrentDimensions()['width']);
 	}
 
-	public function testGdRawBytesCanBeSaved(): void
+	public function test_gd_raw_bytes_can_be_saved(): void
 	{
-		$tempFile = __DIR__ . '/../../resources/gd_raw_bytes.png';
+		$temp_file = __DIR__ . '/../../resources/gd_raw_bytes.png';
 
-		try {
+		try
+		{
 			$thumb = new GD($this->bytes('test.jpg'));
 			$thumb->resize(120, 0);
-			$thumb->save($tempFile, 'PNG');
+			$thumb->save($temp_file, 'PNG');
 
-			self::assertFileExists($tempFile);
+			self::assertFileExists($temp_file);
 
-			$reloaded = new GD($tempFile);
+			$reloaded = new GD($temp_file);
 			self::assertSame(120, $reloaded->getCurrentDimensions()['width']);
-		} finally {
-			if (is_file($tempFile)) {
-				unlink($tempFile);
+		}
+		finally
+		{
+			if (is_file($temp_file))
+			{
+				unlink($temp_file);
 			}
 		}
 	}
@@ -105,7 +110,7 @@ class RawBytesTest extends TestCase
 	 * The output format must follow the *source* format, not a fixed
 	 * default: raw JPEG bytes are emitted as JPEG.
 	 */
-	public function testGdRawBytesProduceTheRightOutputFormat(): void
+	public function test_gd_raw_bytes_produce_the_right_output_format(): void
 	{
 		$thumb = new GD($this->bytes('test.jpg'));
 
@@ -117,9 +122,10 @@ class RawBytesTest extends TestCase
 
 	// ---------------- Imagick ----------------
 
-	public function testImagickAcceptsRawJpegBytes(): void
+	public function test_imagick_accepts_raw_jpeg_bytes(): void
 	{
-		if (!extension_loaded('imagick')) {
+		if (!extension_loaded('imagick'))
+		{
 			$this->markTestSkipped('ext-imagick is not available');
 		}
 
@@ -130,9 +136,10 @@ class RawBytesTest extends TestCase
 		self::assertSame(375, $thumb->getCurrentDimensions()['height']);
 	}
 
-	public function testImagickAcceptsRawPngBytes(): void
+	public function test_imagick_accepts_raw_png_bytes(): void
 	{
-		if (!extension_loaded('imagick')) {
+		if (!extension_loaded('imagick'))
+		{
 			$this->markTestSkipped('ext-imagick is not available');
 		}
 
@@ -141,26 +148,31 @@ class RawBytesTest extends TestCase
 		self::assertSame('PNG', $thumb->getFormat());
 	}
 
-	public function testImagickRawBytesCanBeSaved(): void
+	public function test_imagick_raw_bytes_can_be_saved(): void
 	{
-		if (!extension_loaded('imagick')) {
+		if (!extension_loaded('imagick'))
+		{
 			$this->markTestSkipped('ext-imagick is not available');
 		}
 
-		$tempFile = __DIR__ . '/../../resources/imagick_raw_bytes.png';
+		$temp_file = __DIR__ . '/../../resources/imagick_raw_bytes.png';
 
-		try {
+		try
+		{
 			$thumb = new Imagick($this->bytes('test.jpg'));
 			$thumb->resize(120, 0);
-			$thumb->save($tempFile, 'PNG');
+			$thumb->save($temp_file, 'PNG');
 
-			self::assertFileExists($tempFile);
+			self::assertFileExists($temp_file);
 
-			$reloaded = new Imagick($tempFile);
+			$reloaded = new Imagick($temp_file);
 			self::assertSame(120, $reloaded->getCurrentDimensions()['width']);
-		} finally {
-			if (is_file($tempFile)) {
-				unlink($tempFile);
+		}
+		finally
+		{
+			if (is_file($temp_file))
+			{
+				unlink($temp_file);
 			}
 		}
 	}
@@ -171,7 +183,7 @@ class RawBytesTest extends TestCase
 	 * A path that does not exist must still be reported as a missing file,
 	 * not as "unrecognised image data".
 	 */
-	public function testAMissingFileIsStillReportedAsMissing(): void
+	public function test_a_missing_file_is_still_reported_as_missing(): void
 	{
 		$this->expectException(InvalidArgumentException::class);
 		$this->expectExceptionMessage('Image file not found');
@@ -179,9 +191,10 @@ class RawBytesTest extends TestCase
 		new GD('nosuchimage.jpg');
 	}
 
-	public function testAMissingFileIsStillReportedAsMissingOnImagick(): void
+	public function test_a_missing_file_is_still_reported_as_missing_on_imagick(): void
 	{
-		if (!extension_loaded('imagick')) {
+		if (!extension_loaded('imagick'))
+		{
 			$this->markTestSkipped('ext-imagick is not available');
 		}
 
@@ -191,7 +204,7 @@ class RawBytesTest extends TestCase
 		new Imagick('nosuchimage.jpg');
 	}
 
-	public function testBinaryDataThatIsNotAnImageIsRejected(): void
+	public function test_binary_data_that_is_not_an_image_is_rejected(): void
 	{
 		$this->expectException(Exception::class);
 		$this->expectExceptionMessage('Could not determine');

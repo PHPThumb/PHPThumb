@@ -19,7 +19,7 @@ class ImagickLoadTest extends TestCase
 		$this->thumb = new Imagick(__DIR__ . '/../../resources/test.jpg');
 	}
 
-	public function testLoadFile()
+	public function test_load_file(): void
 	{
 		self::assertSame(['width' => 500, 'height' => 375], $this->thumb->getCurrentDimensions());
 
@@ -46,19 +46,19 @@ class ImagickLoadTest extends TestCase
 		self::assertSame(__DIR__ . '/../../resources/test.jpg', $this->thumb->getFileName());
 	}
 
-	public function testSetFormat()
+	public function test_set_format(): void
 	{
 		$this->thumb->setFormat('PNG');
 		self::assertSame('PNG', $this->thumb->getFormat());
 	}
 
-	public function testSetFilename()
+	public function test_set_filename(): void
 	{
 		$this->thumb->setFilename('mytest.jpg');
 		self::assertSame('mytest.jpg', $this->thumb->getFilename());
 	}
 
-	public function testLoadExternalImage()
+	public function test_load_external_image(): void
 	{
 		if (!getenv('RUN_NETWORK_TESTS'))
 		{
@@ -74,17 +74,17 @@ class ImagickLoadTest extends TestCase
 		self::assertNotEmpty($thumb->getCurrentDimensions());
 	}
 
-	public function testNonexistentFile()
+	public function test_nonexistent_file(): void
 	{
 		$this->expectException(InvalidArgumentException::class);
 		new Imagick('nosuchimage.jpg');
 	}
 
-	public function testIsRemoteImage()
+	public function test_is_remote_image(): void
 	{
 		// Local part: always available, always green.
-		$localThumb = new Imagick(__DIR__ . '/../../resources/test.jpg');
-		self::assertFalse($localThumb->getIsRemoteImage());
+		$local_thumb = new Imagick(__DIR__ . '/../../resources/test.jpg');
+		self::assertFalse($local_thumb->getIsRemoteImage());
 
 		// Remote part: requires network and a real reachable URL. The php.net
 		// logo URL previously used here has been retired upstream, and the
@@ -97,9 +97,9 @@ class ImagickLoadTest extends TestCase
 				);
 		}
 
-		$remoteThumb = new Imagick(
+		$remote_thumb = new Imagick(
 			'https://raw.githubusercontent.com/PHPThumb/PHPThumb/master/tests/resources/test.jpg'
 			);
-		self::assertTrue($remoteThumb->getIsRemoteImage());
+		self::assertTrue($remote_thumb->getIsRemoteImage());
 	}
 }

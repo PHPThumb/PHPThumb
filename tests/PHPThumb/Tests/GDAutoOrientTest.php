@@ -17,11 +17,12 @@ class GDAutoOrientTest extends TestCase
 
 	// ... (existing tests unchanged) ...
 
-	public function testAutoOrientRotatesExifSix(): void
+	public function test_auto_orient_rotates_exif_six(): void
 	{
-		$fixture = $this->resolveExifFixture();
+		$fixture = $this->resolve_exif_fixture();
 
-		if ($fixture === null) {
+		if ($fixture === null)
+		{
 			$this->markTestSkipped(
 				'No usable EXIF fixture could be produced — ext-gd is required'
 				);
@@ -42,11 +43,12 @@ class GDAutoOrientTest extends TestCase
 	 * in-memory image, so a second autoOrient() call used to read the same
 	 * tag again and rotate the already-rotated pixels a second time.
 	 */
-	public function testAutoOrientIsIdempotentWithAnExifTag(): void
+	public function test_auto_orient_is_idempotent_with_an_exif_tag(): void
 	{
-		$fixture = $this->resolveExifFixture();
+		$fixture = $this->resolve_exif_fixture();
 
-		if ($fixture === null) {
+		if ($fixture === null)
+		{
 			$this->markTestSkipped(
 				'No usable EXIF fixture could be produced — ext-gd is required'
 				);
@@ -70,7 +72,7 @@ class GDAutoOrientTest extends TestCase
 		self::assertSame($h, $img->getCurrentDimensions()['height']);
 	}
 
-	public function testAutoOrientIsChainable(): void
+	public function test_auto_orient_is_chainable(): void
 	{
 		$result = $this->thumb
 			->autoOrient()
@@ -81,7 +83,7 @@ class GDAutoOrientTest extends TestCase
 		self::assertSame(200, $this->thumb->getCurrentDimensions()['width']);
 	}
 
-	public function testAutoOrientIsIdempotent(): void
+	public function test_auto_orient_is_idempotent(): void
 	{
 		$this->thumb->autoOrient();
 		$w = $this->thumb->getCurrentDimensions()['width'];
@@ -100,24 +102,29 @@ class GDAutoOrientTest extends TestCase
 	 * generated without the tag, an equivalent one is built on the fly so
 	 * the orientation paths are actually exercised.
 	 */
-	private function resolveExifFixture(): ?string
+	private function resolve_exif_fixture(): ?string
 	{
 		$fixture = __DIR__ . '/../../resources/exif_orientation.jpg';
 
-		if (file_exists($fixture) && \ExifFixtureWriter::orientation($fixture) === 6) {
+		if (file_exists($fixture) && \ExifFixtureWriter::orientation($fixture) === 6)
+		{
 			return $fixture;
 		}
 
 		$path = sys_get_temp_dir()
 			. '/phpthumb_exif_orientation_' . getmypid() . '.jpg';
 
-		try {
+		try
+		{
 			\ExifFixtureWriter::write($path, 6);
-		} catch (\Throwable $e) {
+		}
+		catch (\Throwable $e)
+		{
 			return null;
 		}
 
-		if (\ExifFixtureWriter::orientation($path) !== 6) {
+		if (\ExifFixtureWriter::orientation($path) !== 6)
+		{
 			return null;
 		}
 

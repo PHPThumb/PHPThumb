@@ -11,10 +11,8 @@ use PHPUnit\Framework\TestCase;
  */
 final class PHPThumbTestDouble extends PHPThumb
 {
-	/** @var array<int, array> every payload handed to setOptions() */
-	public array $setOptionsCalls = [];
-
-	protected array $options = [];
+	/** @var list<array<string, mixed>> every payload handed to setOptions() */
+	public array $set_options_calls = [];
 
 	public function __construct(string $file_name, array $options = [], array $plugins = [])
 	{
@@ -23,9 +21,9 @@ final class PHPThumbTestDouble extends PHPThumb
 		$this->format = 'JPEG';
 	}
 
-	public function setOptions(array $options = []): PHPThumb
+	public function setOptions(array $options = []): static
 	{
-		$this->setOptionsCalls[] = $options;
+		$this->set_options_calls[] = $options;
 		$this->options = array_merge($this->options, $options);
 
 		return $this;
@@ -33,32 +31,33 @@ final class PHPThumbTestDouble extends PHPThumb
 }
 
 /**
- * A double whose qualityOptionMap() uses the canonical upper-case format
+ * A double whose quality_option_map() uses the canonical upper-case format
  * names ('JPEG', …) — exactly like the real GD/Imagick backends. It exists
- * to pin the case-normalisation performed by qualityPresetOptions().
+ * to pin the case-normalisation performed by quality_preset_options().
  */
 final class PHPThumbQualityTestDouble extends PHPThumb
 {
-	protected array $options = [];
-
 	public function __construct(string $file_name, array $options = [], array $plugins = [])
 	{
 		parent::__construct($file_name, $options, $plugins);
 	}
 
-	public function setOptions(array $options = []): PHPThumb
+	public function setOptions(array $options = []): static
 	{
 		$this->options = array_merge($this->options, $options);
 
 		return $this;
 	}
 
+	/**
+	 * @return array<string, mixed>
+	 */
 	public function getOptions(): array
 	{
 		return $this->options;
 	}
 
-	protected function qualityOptionMap(): array
+	protected function quality_option_map(): array
 	{
 		return [
 			'JPEG' => 'jpegQuality',
@@ -74,26 +73,27 @@ final class PHPThumbQualityTestDouble extends PHPThumb
  */
 final class PHPThumbPartialMapTestDouble extends PHPThumb
 {
-	protected array $options = [];
-
 	public function __construct(string $file_name, array $options = [], array $plugins = [])
 	{
 		parent::__construct($file_name, $options, $plugins);
 	}
 
-	public function setOptions(array $options = []): PHPThumb
+	public function setOptions(array $options = []): static
 	{
 		$this->options = array_merge($this->options, $options);
 
 		return $this;
 	}
 
+	/**
+	 * @return array<string, mixed>
+	 */
 	public function getOptions(): array
 	{
 		return $this->options;
 	}
 
-	protected function qualityOptionMap(): array
+	protected function quality_option_map(): array
 	{
 		return [
 			'JPEG' => 'jpegQuality',
@@ -104,35 +104,35 @@ final class PHPThumbPartialMapTestDouble extends PHPThumb
 
 class PHPThumbTest extends TestCase
 {
-	protected function fixturePath(): string
+	protected function fixture_path(): string
 	{
 		return __DIR__ . '/../../resources/test.jpg';
 	}
 
 	// ---------------- construction / validation ----------------
 
-	public function testConstructorRejectsAMissingFile(): void
+	public function test_constructor_rejects_a_missing_file(): void
 	{
 		$this->expectException(InvalidArgumentException::class);
 		$this->expectExceptionMessage('Image file not found');
 		new PHPThumbTestDouble('nosuchimage.jpg');
 	}
 
-	public function testConstructorAcceptsAnExistingFile(): void
+	public function test_constructor_accepts_an_existing_file(): void
 	{
-		$thumb = new PHPThumbTestDouble($this->fixturePath());
+		$thumb = new PHPThumbTestDouble($this->fixture_path());
 
-		self::assertSame($this->fixturePath(), $thumb->getFileName());
+		self::assertSame($this->fixture_path(), $thumb->getFileName());
 	}
 
-	public function testALocalFileIsNotFlaggedAsRemote(): void
+	public function test_a_local_file_is_not_flagged_as_remote(): void
 	{
-		$thumb = new PHPThumbTestDouble($this->fixturePath());
+		$thumb = new PHPThumbTestDouble($this->fixture_path());
 
 		self::assertFalse($thumb->getIsRemoteImage());
 	}
 
-	public function testAUrlIsFlaggedAsRemoteWithoutBeingFetched(): void
+	public function test_a_url_is_flagged_as_remote_without_being_fetched(): void
 	{
 		// The double performs no I/O, so this exercises only the URL
 		// detection path — no network access is required.
@@ -141,18 +141,18 @@ class PHPThumbTest extends TestCase
 		self::assertTrue($thumb->getIsRemoteImage());
 	}
 
-	public function testConstructorPassesTheOptionsToSetOptions(): void
+	public function test_constructor_passes_the_options_to_set_options(): void
 	{
-		$thumb = new PHPThumbTestDouble($this->fixturePath(), ['foo' => 'bar']);
+		$thumb = new PHPThumbTestDouble($this->fixture_path(), ['foo' => 'bar']);
 
-		self::assertContains(['foo' => 'bar'], $thumb->setOptionsCalls);
+		self::assertContains(['foo' => 'bar'], $thumb->set_options_calls);
 	}
 
 	// ---------------- accessors ----------------
 
-	public function testSetFileName(): void
+	public function test_set_file_name(): void
 	{
-		$thumb = new PHPThumbTestDouble($this->fixturePath());
+		$thumb = new PHPThumbTestDouble($this->fixture_path());
 
 		$result = $thumb->setFileName('mytest.jpg');
 
@@ -160,9 +160,9 @@ class PHPThumbTest extends TestCase
 		self::assertInstanceOf(PHPThumb::class, $result);
 	}
 
-	public function testSetFormat(): void
+	public function test_set_format(): void
 	{
-		$thumb = new PHPThumbTestDouble($this->fixturePath());
+		$thumb = new PHPThumbTestDouble($this->fixture_path());
 
 		$result = $thumb->setFormat('PNG');
 
@@ -172,7 +172,7 @@ class PHPThumbTest extends TestCase
 
 	// ---------------- quality presets ----------------
 
-	public function testGetQualityPresets(): void
+	public function test_get_quality_presets(): void
 	{
 		self::assertSame(
 			['off', 'max', 'high', 'medium', 'low'],
@@ -180,7 +180,7 @@ class PHPThumbTest extends TestCase
 			);
 	}
 
-	public function testGetQualityPresetReturnsTheMatrix(): void
+	public function test_get_quality_preset_returns_the_matrix(): void
 	{
 		self::assertSame(
 			[
@@ -193,28 +193,28 @@ class PHPThumbTest extends TestCase
 			);
 	}
 
-	public function testGetQualityPresetRejectsAnUnknownName(): void
+	public function test_get_quality_preset_rejects_an_unknown_name(): void
 	{
 		$this->expectException(InvalidArgumentException::class);
 		PHPThumb::getQualityPreset('ultra');
 	}
 
-	public function testSetQualityPresetOnTheBaseClassAppliesNothing(): void
+	public function test_set_quality_preset_on_the_base_class_applies_nothing(): void
 	{
-		// The base class declares no qualityOptionMap(), so a preset
+		// The base class declares no quality_option_map(), so a preset
 		// expands to an empty option set.
-		$thumb = new PHPThumbTestDouble($this->fixturePath());
-		$thumb->setOptionsCalls = [];
+		$thumb = new PHPThumbTestDouble($this->fixture_path());
+		$thumb->set_options_calls = [];
 
 		$result = $thumb->setQualityPreset('medium');
 
 		self::assertInstanceOf(PHPThumb::class, $result);
-		self::assertSame([[]], $thumb->setOptionsCalls);
+		self::assertSame([[]], $thumb->set_options_calls);
 	}
 
-	public function testSetQualityPresetRejectsAnUnknownName(): void
+	public function test_set_quality_preset_rejects_an_unknown_name(): void
 	{
-		$thumb = new PHPThumbTestDouble($this->fixturePath());
+		$thumb = new PHPThumbTestDouble($this->fixture_path());
 
 		$this->expectException(InvalidArgumentException::class);
 		$thumb->setQualityPreset('ultra');
@@ -222,14 +222,14 @@ class PHPThumbTest extends TestCase
 
 	/**
 	 * Regression test: the preset matrix is keyed by lowercase format names
-	 * ('jpeg', 'webp', …) while qualityOptionMap() is keyed by the canonical
+	 * ('jpeg', 'webp', …) while quality_option_map() is keyed by the canonical
 	 * upper-case names ('JPEG', 'WEBP', …). The lookup must normalise the
 	 * case, otherwise every preset expands to an empty option set and the
 	 * encoder silently keeps its default quality.
 	 */
-	public function testQualityPresetIsExpandedThroughTheBackendOptionMap(): void
+	public function test_quality_preset_is_expanded_through_the_backend_option_map(): void
 	{
-		$thumb = new PHPThumbQualityTestDouble($this->fixturePath());
+		$thumb = new PHPThumbQualityTestDouble($this->fixture_path());
 
 		$result = $thumb->setQualityPreset('medium');
 
@@ -246,9 +246,9 @@ class PHPThumbTest extends TestCase
 	 * A format that the backend can encode but that no preset defines must
 	 * be left untouched — the preset must not invent an option.
 	 */
-	public function testQualityPresetSkipsFormatsThePresetDoesNotDefine(): void
+	public function test_quality_preset_skips_formats_the_preset_does_not_define(): void
 	{
-		$thumb = new PHPThumbPartialMapTestDouble($this->fixturePath());
+		$thumb = new PHPThumbPartialMapTestDouble($this->fixture_path());
 
 		$thumb->setQualityPreset('medium');
 

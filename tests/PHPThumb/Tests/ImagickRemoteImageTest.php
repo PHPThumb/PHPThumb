@@ -19,7 +19,7 @@ class ImagickRemoteImageTest extends TestCase
 		}
 	}
 
-	public function testRemoteImageLoad()
+	public function test_remote_image_load(): void
 	{
 		$thumb = new Imagick('https://www.php.net/images/logos/php-logo.svg');
 
@@ -27,7 +27,7 @@ class ImagickRemoteImageTest extends TestCase
 		self::assertNotEmpty($thumb->getCurrentDimensions());
 	}
 
-	public function testRemoteImageResize()
+	public function test_remote_image_resize(): void
 	{
 		$thumb = new Imagick('https://www.php.net/images/logos/php-logo.svg');
 		$thumb->resize(100, 100);

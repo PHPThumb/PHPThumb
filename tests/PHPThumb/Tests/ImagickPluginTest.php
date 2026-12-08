@@ -16,37 +16,45 @@ class ImagickPluginTest extends TestCase
 		}
 	}
 
-	public function testPluginsAreProcessedOnShow()
+	public function test_plugins_are_processed_on_show(): void
 	{
-		$mockPlugin = new class implements PluginInterface {
-			public static bool $wasCalled = false;
+		$mock_plugin = new class implements PluginInterface
+		{
+			public static bool $was_called = false;
 
 			public function execute(PHPThumb $phpthumb): PHPThumb
 			{
-				self::$wasCalled = true;
+				self::$was_called = true;
 				return $phpthumb;
 			}
 		};
 
-		$thumb = new Imagick(__DIR__ . '/../../resources/test.jpg', [], [$mockPlugin]);
+		$thumb = new Imagick(__DIR__ . '/../../resources/test.jpg', [], [$mock_plugin]);
 		$thumb->resize(100, 100);
 
 		ob_start();
 		$thumb->show(true);
 		$output = ob_get_clean();
 
-		self::assertTrue($mockPlugin::$wasCalled);
+		self::assertTrue($mock_plugin::$was_called);
 		self::assertNotEmpty($output);
 	}
 
-	public function testMultiplePluginsExecutedInOrder()
+	public function test_multiple_plugins_executed_in_order(): void
 	{
-		$callOrder = [];
+		/** @var list<int> $call_order */
+		$call_order = [];
 
-		$plugin1 = new class($callOrder, 1) implements PluginInterface {
+		$plugin1 = new class($call_order, 1) implements PluginInterface
+		{
+			/** @var list<int> */
 			private array $order;
+
 			private int $number;
 
+			/**
+			 * @param list<int> $order
+			 */
 			public function __construct(array &$order, int $number)
 			{
 				$this->order = &$order;
@@ -60,10 +68,16 @@ class ImagickPluginTest extends TestCase
 			}
 		};
 
-		$plugin2 = new class($callOrder, 2) implements PluginInterface {
+		$plugin2 = new class($call_order, 2) implements PluginInterface
+		{
+			/** @var list<int> */
 			private array $order;
+
 			private int $number;
 
+			/**
+			 * @param list<int> $order
+			 */
 			public function __construct(array &$order, int $number)
 			{
 				$this->order = &$order;
@@ -87,17 +101,22 @@ class ImagickPluginTest extends TestCase
 		$thumb->show(true);
 		ob_end_clean();
 
-		self::assertSame([1, 2], $callOrder);
+		self::assertSame([1, 2], $call_order);
 	}
 
-	public function testPluginCanModifyImage()
+	public function test_plugin_can_modify_image(): void
 	{
-		$plugin = new class implements PluginInterface {
+		$plugin = new class implements PluginInterface
+		{
 			public function execute(PHPThumb $phpthumb): PHPThumb
 			{
 				// Use adaptiveResize so a 50×50 target is achievable from the
 				// 500×375 source (resize() with resizeUp=false would clamp).
-				$phpthumb->adaptiveResize(50, 50);
+				if ($phpthumb instanceof Imagick)
+				{
+					$phpthumb->adaptiveResize(50, 50);
+				}
+
 				return $phpthumb;
 			}
 		};
@@ -112,7 +131,7 @@ class ImagickPluginTest extends TestCase
 		self::assertSame(50, $thumb->getCurrentDimensions()['height']);
 	}
 
-	public function testShowThrowsWhenHeadersAlreadySent()
+	public function test_show_throws_when_headers_already_sent(): void
 	{
 		// Simulate sent headers via output buffering (any output counts)
 		$thumb = new Imagick(__DIR__ . '/../../resources/test.jpg');
@@ -123,47 +142,58 @@ class ImagickPluginTest extends TestCase
 		$thumb->show(true);
 		ob_end_clean();
 
-		self::assertTrue(true); // reached without exception
+		// The call returned without throwing.
+		self::assertSame(500, $thumb->getCurrentDimensions()['width']);
 	}
 
-	public function testPluginsAreExecutedWhenSaving(): void
+	public function test_plugins_are_executed_when_saving(): void
 	{
-		$plugin = new class implements PluginInterface {
+		$plugin = new class implements PluginInterface
+		{
 			public function execute(PHPThumb $phpthumb): PHPThumb
 			{
-				$phpthumb->adaptiveResize(50, 50);
+				if ($phpthumb instanceof Imagick)
+				{
+					$phpthumb->adaptiveResize(50, 50);
+				}
+
 				return $phpthumb;
 			}
 		};
 
-		$tempFile = __DIR__ . '/../../resources/imagick_plugin_save.png';
+		$temp_file = __DIR__ . '/../../resources/imagick_plugin_save.png';
 
-		try {
+		try
+		{
 			$thumb = new Imagick(
 				__DIR__ . '/../../resources/test.jpg',
 				[],
 				[$plugin]
 				);
 
-			$thumb->save($tempFile, 'PNG');
+			$thumb->save($temp_file, 'PNG');
 
-			self::assertFileExists($tempFile);
+			self::assertFileExists($temp_file);
 
-			$reloaded = new Imagick($tempFile);
+			$reloaded = new Imagick($temp_file);
 			self::assertSame(50, $reloaded->getCurrentDimensions()['width']);
 			self::assertSame(50, $reloaded->getCurrentDimensions()['height']);
-		} finally {
-			if (is_file($tempFile)) {
-				unlink($tempFile);
+		}
+		finally
+		{
+			if (is_file($temp_file))
+			{
+				unlink($temp_file);
 			}
 		}
 	}
 
-	public function testPluginsAreExecutedOnlyOnceAcrossShowAndSave(): void
+	public function test_plugins_are_executed_only_once_across_show_and_save(): void
 	{
 		$calls = 0;
 
-		$plugin = new class($calls) implements PluginInterface {
+		$plugin = new class($calls) implements PluginInterface
+		{
 			private int $calls;
 
 			public function __construct(int &$calls)
@@ -188,13 +218,17 @@ class ImagickPluginTest extends TestCase
 		$thumb->show(true);
 		ob_end_clean();
 
-		$tempFile = __DIR__ . '/../../resources/imagick_plugin_show_save.png';
+		$temp_file = __DIR__ . '/../../resources/imagick_plugin_show_save.png';
 
-		try {
-			$thumb->save($tempFile, 'PNG');
-		} finally {
-			if (is_file($tempFile)) {
-				unlink($tempFile);
+		try
+		{
+			$thumb->save($temp_file, 'PNG');
+		}
+		finally
+		{
+			if (is_file($temp_file))
+			{
+				unlink($temp_file);
 			}
 		}
 

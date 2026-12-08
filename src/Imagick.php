@@ -23,6 +23,28 @@ use RuntimeException;
  * @license http://www.opensource.org/licenses/mit-license.php The MIT License
  */
 
+/**
+ * Imagick backend for PHPThumb.
+ *
+ * @phpstan-type TextShadow array{enabled: bool, color: mixed, offsetX: int, offsetY: int, blur: int}
+ * @phpstan-type TextStroke array{enabled: bool, color: mixed, width: int}
+ * @phpstan-type TextBackground array{enabled: bool, color: mixed, padding: int, alpha: int}
+ * @phpstan-type TextOptions array{
+ *     size: float,
+ *     color: mixed,
+ *     font: string|null,
+ *     angle: float,
+ *     offsetX: int,
+ *     offsetY: int,
+ *     align: string,
+ *     alpha: int,
+ *     lineHeight: float,
+ *     shadow: TextShadow,
+ *     stroke: TextStroke,
+ *     background: TextBackground
+ * }
+ * @phpstan-type Rgb array{r: int<0, 255>, g: int<0, 255>, b: int<0, 255>}
+ */
 class Imagick extends PHPThumb
 {
 	/**
@@ -64,32 +86,27 @@ class Imagick extends PHPThumb
 
 	/**
 	 * The prior image (before manipulation)
-	 *
-	 * @var \Imagick|null
 	 */
-	protected ?\Imagick $old_image = null;
+	protected \Imagick $old_image;
 
 	/**
 	 * The working image (used during manipulation)
-	 *
-	 * @var \Imagick|null
 	 */
 	protected ?\Imagick $working_image = null;
 
 	/**
 	 * The current dimensions of the image
+	 *
+	 * @var array{width: int, height: int}
 	 */
 	protected array $current_dimensions;
 
 	/**
 	 * The new, calculated dimensions of the image
+	 *
+	 * @var array{new_width: int, new_height: int}
 	 */
 	protected array $new_dimensions;
-
-	/**
-	 * The options for this class
-	 */
-	protected array $options = [];
 
 	/**
 	 * The maximum width an image can be after resizing (in pixels)
@@ -144,9 +161,11 @@ class Imagick extends PHPThumb
 		}
 		catch (\ImagickException $e)
 		{
+			// The image could not be decoded, so there is nothing to keep.
+			// The (already empty) object is released here; the destructor
+			// releases it again, which Imagick tolerates.
 			$this->old_image->clear();
 			$this->old_image->destroy();
-			$this->old_image = null;
 
 			throw new Exception(
 				'Could not read image: ' . $this->file_name . ' (' . $e->getMessage() . ')',
@@ -155,8 +174,8 @@ class Imagick extends PHPThumb
 				);
 		}
 
-		$this->determineFormat();
-		$this->verifyFormatCompatibility();
+		$this->determine_format();
+		$this->verify_format_compatibility();
 
 		$this->current_dimensions = [
 			'width'		=> $this->old_image->getImageWidth(),
@@ -173,28 +192,30 @@ class Imagick extends PHPThumb
 		// pad()), so de-duplicate before clearing/destroying.
 		$destroyed = [];
 
-		foreach (['old_image', 'working_image'] as $property)
+		foreach ([$this->old_image, $this->working_image] as $image)
 		{
-			$image = $this->{$property};
-
-			if ($image instanceof \Imagick)
+			if ($image === null)
 			{
-				$id = spl_object_id($image);
-
-				if (!isset($destroyed[$id]))
-				{
-					$destroyed[$id] = true;
-					$image->clear();
-					$image->destroy();
-				}
+				continue;
 			}
 
-			$this->{$property} = null;
+			$id = spl_object_id($image);
+
+			if (!isset($destroyed[$id]))
+			{
+				$destroyed[$id] = true;
+				$image->clear();
+				$image->destroy();
+			}
 		}
+
+		$this->working_image = null;
 	}
 
 	/**
 	 * Pad an image to desired dimensions. Moves the image into the center and fills the rest with $color.
+	 *
+	 * @param array<int|string, int|string|float> $color The fill colour as [r, g, b].
 	 */
 	public function pad(int $width, int $height, array $color = [255, 255, 255]): Imagick
 	{
@@ -204,20 +225,24 @@ class Imagick extends PHPThumb
 			return $this;
 		}
 
-		$this->working_image = new \Imagick();
+		// The canvas is kept in a local variable: PHP clears the property
+		// type after every method call on it, and the local stays exact.
+		$working_image = new \Imagick();
+		$this->working_image = $working_image;
 
-		$pixel = new ImagickPixel('rgb(' . $color[0] . ', ' . $color[1] . ', ' . $color[2] . ')');
-		$this->working_image->newImage($width, $height, $pixel);
+		$rgb = $this->parse_color($color);
+		$pixel = $this->color_to_pixel($rgb);
+		$working_image->newImage($width, $height, $pixel);
 		$pixel->destroy();
 
 		// Keep the format of the source image (getImageFormat()/setImageFormat()
 		// are the explicit spellings of the getFormat()/setFormat() aliases).
-		$this->working_image->setImageFormat($this->old_image->getImageFormat());
+		$working_image->setImageFormat($this->old_image->getImageFormat());
 
 		$x = intval(($width - $this->current_dimensions['width']) / 2);
 		$y = intval(($height - $this->current_dimensions['height']) / 2);
 
-		$this->working_image->compositeImage(
+		$working_image->compositeImage(
 			$this->old_image,
 			\Imagick::COMPOSITE_DEFAULT,
 			$x,
@@ -226,7 +251,7 @@ class Imagick extends PHPThumb
 
 		$this->old_image->clear();
 		$this->old_image->destroy();
-		$this->old_image = $this->working_image;
+		$this->old_image = $working_image;
 		$this->working_image = null;   // same object - do not destroy twice
 
 		$this->current_dimensions['width']  = $width;
@@ -247,8 +272,8 @@ class Imagick extends PHPThumb
 	 * with $color, then composites the original image centered inside it.
 	 *
 	 * @param int $thickness Frame thickness in pixels (positive integer).
-	 * @param array|string $color Either a hex string ('#FF8800' / '#f80' / 'FF8800')
-	 *                            or an [r, g, b] array.
+	 * @param array<int|string, int|string|float>|string $color Either a hex string
+	 *                            ('#FF8800' / '#f80' / 'FF8800') or an [r, g, b] array.
 	 * @return $this
 	 *
 	 * @throws InvalidArgumentException For negative thickness or invalid color.
@@ -267,7 +292,7 @@ class Imagick extends PHPThumb
 			return $this; // no-op
 		}
 
-		$rgb = $this->parseColor($color);
+		$rgb = $this->parse_color($color);
 
 		$current_width  = $this->current_dimensions['width'];
 		$current_height = $this->current_dimensions['height'];
@@ -280,7 +305,7 @@ class Imagick extends PHPThumb
 		$canvas->newImage(
 			$new_width,
 			$new_height,
-			$this->colorToPixel($rgb)
+			$this->color_to_pixel($rgb)
 			);
 		$canvas->setImageFormat($this->old_image->getImageFormat());
 
@@ -306,24 +331,29 @@ class Imagick extends PHPThumb
 	/**
 	 * Parses a color argument into an [r, g, b] array suitable for Imagick.
 	 *
-	 * @param array|string $color
-	 * @return array{r: int, g: int, b: int}
+	 * @param mixed $color A hex string, or an [r, g, b[, a]] array.
+	 * @return Rgb
+	 *
+	 * @throws InvalidArgumentException For an unusable colour value.
 	 */
-	protected function parseColor(array|string $color): array
+	protected function parse_color(mixed $color): array
 	{
 		if (is_array($color))
 		{
-			$count = count($color);
+			$components = array_values($color);
+			$count = count($components);
+
 			if ($count !== 3 && $count !== 4)
 			{
 				throw new InvalidArgumentException(
 					'border() color array must have 3 (RGB) or 4 (RGBA) elements, got: ' . $count
 					);
 			}
+
 			return [
-				'r' => max(0, min(255, (int) $color[0])),
-				'g' => max(0, min(255, (int) $color[1])),
-				'b' => max(0, min(255, (int) $color[2])),
+				'r' => $this->clamp_color_channel($components[0]),
+				'g' => $this->clamp_color_channel($components[1]),
+				'b' => $this->clamp_color_channel($components[2]),
 			];
 		}
 
@@ -360,18 +390,18 @@ class Imagick extends PHPThumb
 		}
 
 		return [
-			'r' => hexdec(substr($hex, 0, 2)),
-			'g' => hexdec(substr($hex, 2, 2)),
-			'b' => hexdec(substr($hex, 4, 2)),
+			'r' => $this->clamp_color_channel(hexdec(substr($hex, 0, 2))),
+			'g' => $this->clamp_color_channel(hexdec(substr($hex, 2, 2))),
+			'b' => $this->clamp_color_channel(hexdec(substr($hex, 4, 2))),
 		];
 	}
 
 	/**
 	 * Builds an ImagickPixel from an [r, g, b] array.
 	 *
-	 * @param array{r: int, g: int, b: int} $rgb
+	 * @param Rgb $rgb
 	 */
-	protected function colorToPixel(array $rgb): \ImagickPixel
+	protected function color_to_pixel(array $rgb): \ImagickPixel
 	{
 		return new \ImagickPixel(sprintf('rgb(%d, %d, %d)', $rgb['r'], $rgb['g'], $rgb['b']));
 	}
@@ -401,7 +431,7 @@ class Imagick extends PHPThumb
 	 *
 	 * @param string $text     The text to render. Multi-line via "\n" supported.
 	 * @param string $position Anchor keyword (see GD::text() docs).
-	 * @param array  $options  See GD::text() docs.
+	 * @param array<string, mixed> $options  See GD::text() docs.
 	 * @return $this
 	 *
 	 * @throws InvalidArgumentException For unknown position strings or bad colors.
@@ -418,13 +448,13 @@ class Imagick extends PHPThumb
 				return $this;
 			}
 
-			$cfg = $this->resolveTextOptions($options);
-			$anchor = $this->resolveTextAnchor($position);
+			$cfg = $this->resolve_text_options($options);
+			$anchor = $this->resolve_text_anchor($position);
 
 			$current_width  = $this->current_dimensions['width'];
 			$current_height = $this->current_dimensions['height'];
 
-			$font_path = $this->resolveFont($cfg['font']);
+			$font_path = $this->resolve_font($cfg['font']);
 
 			// ----- Rotation parity fix -----
 			// GD: positive = CCW. Imagick: positive = CW. Negate so that
@@ -462,7 +492,7 @@ class Imagick extends PHPThumb
 						);
 				}
 
-				$line_w = (int) ($m['textWidth'] ?? 0);
+				$line_w = (int) $m['textWidth'];
 				$line_widths[] = $line_w;
 				if ($line_w > $max_line_width)
 				{
@@ -471,7 +501,7 @@ class Imagick extends PHPThumb
 
 				// textWidth/textHeight reflect the rotated bbox for
 				// non-zero angles (Imagick measures with the angle applied).
-				$line_visual_h = (int) ($m['textHeight'] ?? 0);
+				$line_visual_h = (int) $m['textHeight'];
 				$line_visual_heights[] = $line_visual_h;
 				if ($line_visual_h > $max_line_visual_height)
 				{
@@ -503,8 +533,8 @@ class Imagick extends PHPThumb
 			$measure->clear();
 			$measure->destroy();
 
-			$font_ascender  = (int) ($probe_metrics['ascender']  ?? 0);
-			$font_descender = (int) abs($probe_metrics['descender'] ?? 0);
+			$font_ascender  = (int) $probe_metrics['ascender'];
+			$font_descender = (int) abs($probe_metrics['descender']);
 
 			// ----- Line height -----
 			// Same formula as GD: max of (probe-based with 30% buffer +
@@ -512,12 +542,12 @@ class Imagick extends PHPThumb
 			// when stroke is enabled (each stroked line expands outward
 			// by stroke_w in all directions, stealing 2*stroke_w from
 			// the inter-line gap).
-			$multiplier = (isset($cfg['lineHeight']) && $cfg['lineHeight'] > 0)
-			? (float) $cfg['lineHeight']
+			$multiplier = $cfg['lineHeight'] > 0
+			? $cfg['lineHeight']
 			: 1.3;
 
 			$stroke_padding = $cfg['stroke']['enabled']
-			? max(1, (int) $cfg['stroke']['width']) * 2
+			? max(1, $cfg['stroke']['width']) * 2
 			: 0;
 
 			$buffered_font_height = (int) round(
@@ -530,7 +560,7 @@ class Imagick extends PHPThumb
 				$block_width  = $max_line_width;
 				$block_height = $max_line_visual_height + max(0, ($num_lines - 1) * $line_height);
 
-				[$block_x, $block_y] = $this->computeTextTopLeft(
+				[$block_x, $block_y] = $this->compute_text_top_left(
 					$anchor, $cfg['offsetX'], $cfg['offsetY'],
 					$current_width, $current_height,
 					$block_width, $block_height
@@ -541,7 +571,8 @@ class Imagick extends PHPThumb
 				$first_line_baseline = $block_y + $font_ascender;
 
 				// ----- Build the ImagickDraw instances (one per layer) -----
-				$build_draw = static function () use ($font_path, $cfg): \ImagickDraw {
+				$build_draw = static function () use ($font_path, $cfg): \ImagickDraw
+				{
 					$d = new \ImagickDraw();
 					$d->setFont($font_path);
 					$d->setFontSize($cfg['size']);
@@ -561,8 +592,8 @@ class Imagick extends PHPThumb
 				$shadow_blur = 0;
 				if ($cfg['shadow']['enabled'])
 				{
-					$shadow_rgb = $this->parseColor($cfg['shadow']['color']);
-					$shadow_blur = $this->resolveShadowBlur($cfg['shadow']['blur'] ?? 0);
+					$shadow_rgb = $this->parse_color($cfg['shadow']['color']);
+					$shadow_blur = $this->resolve_shadow_blur($cfg['shadow']['blur']);
 					$shadow_draw = $build_draw();
 					$shadow_draw->setFillColor(new \ImagickPixel(sprintf(
 						'rgba(%d, %d, %d, 1)',
@@ -579,19 +610,19 @@ class Imagick extends PHPThumb
 				$stroke_draw = null;
 				if ($cfg['stroke']['enabled'])
 				{
-					$stroke_rgb = $this->parseColor($cfg['stroke']['color']);
+					$stroke_rgb = $this->parse_color($cfg['stroke']['color']);
 					$stroke_draw = $build_draw();
 					$stroke_draw->setFillColor(new \ImagickPixel('transparent'));
 					$stroke_draw->setStrokeColor(new \ImagickPixel(sprintf(
 						'rgba(%d, %d, %d, 1)',
 						$stroke_rgb['r'], $stroke_rgb['g'], $stroke_rgb['b']
 						)));
-					$stroke_draw->setStrokeWidth(max(1, (int) $cfg['stroke']['width']));
+					$stroke_draw->setStrokeWidth(max(1, $cfg['stroke']['width']));
 				}
 
 				// Main draw: fill only, no stroke (stroke is its own pass).
 				$main_draw = $build_draw();
-				$rgb = $this->parseColor($cfg['color']);
+				$rgb = $this->parse_color($cfg['color']);
 				$main_draw->setFillColor(new \ImagickPixel(sprintf(
 					'rgba(%d, %d, %d, %f)',
 					$rgb['r'], $rgb['g'], $rgb['b'],
@@ -603,9 +634,9 @@ class Imagick extends PHPThumb
 				// ----- Background pill (drawn once around the block) -----
 				if ($cfg['background']['enabled'])
 				{
-					$bg_rgb = $this->parseColor($cfg['background']['color']);
-					$padding  = (int) ($cfg['background']['padding'] ?? 4);
-					$bg_alpha = max(0, min(100, (int) ($cfg['background']['alpha'] ?? 75))) / 100;
+					$bg_rgb = $this->parse_color($cfg['background']['color']);
+					$padding  = $cfg['background']['padding'];
+					$bg_alpha = max(0, min(100, $cfg['background']['alpha'])) / 100;
 
 					$pill_x = max(0, $block_x - $padding);
 					$pill_y = max(0, $block_y - $padding);
@@ -647,14 +678,14 @@ class Imagick extends PHPThumb
 				foreach ($lines as $i => $line)
 				{
 					$line_w = $line_widths[$i];
-					$line_xs[$i] = match ($align_normalized) {
+					$line_xs[] = match ($align_normalized) {
 						'left'  => $block_x,
 						'right' => $block_x + $block_width - $line_w,
 						default => (int) ($block_x + ($block_width - $line_w) / 2),
 					};
 
 					// baseline of line i = first_line_baseline + i * line_height.
-					$baselines[$i] = $first_line_baseline + $i * $line_height;
+					$baselines[] = $first_line_baseline + $i * $line_height;
 				}
 
 				// ----- 1. Shadow -----
@@ -662,7 +693,7 @@ class Imagick extends PHPThumb
 				{
 					if ($shadow_blur > 0)
 					{
-						$this->drawImagickBlurredShadow(
+						$this->draw_imagick_blurred_shadow(
 							$shadow_draw,
 							$lines,
 							$line_xs,
@@ -764,31 +795,31 @@ class Imagick extends PHPThumb
 	 *
 	 * @throws RuntimeException If no font can be resolved by any means.
 	 */
-	protected function resolveFont(?string $font): string
+	protected function resolve_font(?string $font): string
 	{
 		// Step 1: handle null/empty by deferring to fontconfig default.
 		if ($font === null || $font === '')
 		{
-			return $this->resolveViaFontconfig('sans-serif')
-			?? $this->resolveViaImagickQuery()
-			?? $this->throwNoFontAvailable();
+			return $this->resolve_via_fontconfig('sans-serif')
+			?? $this->resolve_via_imagick_query()
+			?? $this->throw_no_font_available();
 		}
 
 		// Step 2: looks like a path? Use it if it exists.
-		if ($this->looksLikeFontPath($font))
+		if ($this->looks_like_font_path($font))
 		{
 			if (is_file($font))
 			{
 				return $font;
 			}
 			// Non-existent path → don't throw, fall through to default.
-			return $this->resolveViaFontconfig('sans-serif')
-				?? $this->resolveViaImagickQuery()
-				?? $this->throwNoFontAvailable();
+			return $this->resolve_via_fontconfig('sans-serif')
+				?? $this->resolve_via_imagick_query()
+				?? $this->throw_no_font_available();
 		}
 
 		// Step 3: treat as a family name; ask fontconfig.
-		$resolved = $this->resolveViaFontconfig($font);
+		$resolved = $this->resolve_via_fontconfig($font);
 		if ($resolved !== null)
 		{
 			return $resolved;
@@ -816,14 +847,14 @@ class Imagick extends PHPThumb
 		}
 
 		// Final fallback.
-		return $this->resolveViaFontconfig('sans-serif')
-		?? $this->throwNoFontAvailable();
+		return $this->resolve_via_fontconfig('sans-serif')
+		?? $this->throw_no_font_available();
 	}
 
 	/**
 	 * Heuristic: does this string look like a filesystem path rather than a name?
 	 */
-	protected function looksLikeFontPath(string $font): bool
+	protected function looks_like_font_path(string $font): bool
 	{
 		if (str_contains($font, '/') || str_contains($font, '\\'))
 		{
@@ -848,9 +879,9 @@ class Imagick extends PHPThumb
 	 * @return string|null Absolute path, or null if fontconfig isn't available
 	 *                      or doesn't recognize the family.
 	 */
-	protected function resolveViaFontconfig(string $family): ?string
+	protected function resolve_via_fontconfig(string $family): ?string
 	{
-		if (!$this->fontconfigAvailable())
+		if (!$this->fontconfig_available())
 		{
 			return null;
 		}
@@ -873,7 +904,7 @@ class Imagick extends PHPThumb
 	 *
 	 * @return string|null
 	 */
-	protected function resolveViaImagickQuery(): ?string
+	protected function resolve_via_imagick_query(): ?string
 	{
 		try
 		{
@@ -893,27 +924,33 @@ class Imagick extends PHPThumb
 	}
 
 	/**
+	 * Whether fontconfig (fc-match) is available on the system.
+	 *
+	 * The answer cannot change while the process is running, so it is
+	 * looked up once and then cached.
+	 */
+	private static ?bool $fontconfig_available = null;
+
+	/**
 	 * Checks if fontconfig (fc-match) is available on the system.
 	 */
-	protected function fontconfigAvailable(): bool
+	protected function fontconfig_available(): bool
 	{
-		static $available = null;
-
-		if ($available !== null)
+		if (self::$fontconfig_available !== null)
 		{
-			return $available;
+			return self::$fontconfig_available;
 		}
 
 		$path = trim((string) @shell_exec('command -v fc-match 2>/dev/null'));
-		$available = ($path !== '');
+		self::$fontconfig_available = ($path !== '');
 
-		return $available;
+		return self::$fontconfig_available;
 	}
 
 	/**
 	 * @return never
 	 */
-	protected function throwNoFontAvailable(): string
+	protected function throw_no_font_available(): string
 	{
 		throw new RuntimeException(
 			'Imagick: no usable font could be located. ' .
@@ -924,24 +961,33 @@ class Imagick extends PHPThumb
 	}
 
 	/**
-	 * Resolves the text() $options array against configured defaults.
+	 * Resolves the text() $options array against configured defaults,
+	 * normalizing nested shadow/stroke/background arrays.
+	 *
+	 * Every value is coerced to the type the renderer expects, so the rest of
+	 * the text pipeline can rely on the shape returned here.
+	 *
+	 * @param array<string, mixed> $options
+	 * @return TextOptions Normalized options.
 	 */
-	protected function resolveTextOptions(array $options): array
+	protected function resolve_text_options(array $options): array
 	{
-		$size = $options['size']
-		?? $this->options['textDefaultSize']
-		?? 12;
+		$size = $this->to_float(
+			$options['size']
+			?? $this->options['textDefaultSize']
+			?? 12
+			);
 
 		$color = $options['color'] ?? '#FFFFFF';
 		$font  = $options['font']
-		?? $this->options['textFont']
-		?? null;
+			?? $this->options['textFont']
+			?? null;
 
-		$angle    = (float) ($options['angle']    ?? 0);
-		$offset_x = (int)   ($options['offsetX']  ?? 10);
-		$offset_y = (int)   ($options['offsetY']  ?? 10);
-		$align    = (string)($options['align']    ?? 'center');
-		$alpha    = max(0, min(100, (int) ($options['alpha'] ?? 100)));
+		$angle    = $this->to_float($options['angle'] ?? 0);
+		$offset_x = $this->to_integer($options['offsetX'] ?? 10);
+		$offset_y = $this->to_integer($options['offsetY'] ?? 10);
+		$align    = $this->to_string_value($options['align'] ?? 'center');
+		$alpha    = max(0, min(100, $this->to_integer($options['alpha'] ?? 100)));
 
 		// Multi-line inter-baseline distance, expressed as a multiplier of
 		// size. 1.0 = ascender + descender exactly (no gap), 1.2 = ~20%
@@ -950,22 +996,42 @@ class Imagick extends PHPThumb
 		// all lines, so this value acts as a visual comfort margin ON TOP
 		// of the measured height. Setting it to 1.0 disables the comfort
 		// margin but still guarantees no overlap.
-		$line_height = isset($options['lineHeight']) && $options['lineHeight'] > 0
-			? (float) $options['lineHeight']
-			: 1.3;
+		$raw_line_height = $options['lineHeight'] ?? null;
+		$line_height = 1.3;
 
-		$shadow = array_merge(
-			['enabled' => false, 'color' => '#000000', 'offsetX' => 1, 'offsetY' => 1, 'blur' => 0],
-			$options['shadow'] ?? []
-			);
-		$stroke = array_merge(
-			['enabled' => false, 'color' => '#000000', 'width' => 1],
-			$options['stroke'] ?? []
-			);
-		$background = array_merge(
-			['enabled' => false, 'color' => '#000000', 'padding' => 4, 'alpha' => 75],
-			$options['background'] ?? []
-			);
+		if (is_numeric($raw_line_height) && $raw_line_height > 0)
+		{
+			$line_height = (float) $raw_line_height;
+		}
+
+		$shadow_input     = $options['shadow'] ?? null;
+		$stroke_input     = $options['stroke'] ?? null;
+		$background_input = $options['background'] ?? null;
+
+		$shadow_input     = is_array($shadow_input) ? $shadow_input : [];
+		$stroke_input     = is_array($stroke_input) ? $stroke_input : [];
+		$background_input = is_array($background_input) ? $background_input : [];
+
+		$shadow = [
+			'enabled' => $this->to_boolean($shadow_input['enabled'] ?? false),
+			'color'   => $shadow_input['color'] ?? '#000000',
+			'offsetX' => $this->to_integer($shadow_input['offsetX'] ?? 1),
+			'offsetY' => $this->to_integer($shadow_input['offsetY'] ?? 1),
+			'blur'    => $this->resolve_shadow_blur($this->to_integer($shadow_input['blur'] ?? 0)),
+		];
+
+		$stroke = [
+			'enabled' => $this->to_boolean($stroke_input['enabled'] ?? false),
+			'color'   => $stroke_input['color'] ?? '#000000',
+			'width'   => $this->to_integer($stroke_input['width'] ?? 1),
+		];
+
+		$background = [
+			'enabled' => $this->to_boolean($background_input['enabled'] ?? false),
+			'color'   => $background_input['color'] ?? '#000000',
+			'padding' => $this->to_integer($background_input['padding'] ?? 4),
+			'alpha'   => $this->to_integer($background_input['alpha'] ?? 75),
+		];
 
 		// NOTE: keep the array keys in camelCase — they are part of the public
 		// text() options API. Local variables use snake_case for consistency
@@ -973,7 +1039,7 @@ class Imagick extends PHPThumb
 		return [
 			'size'       => $size,
 			'color'      => $color,
-			'font'       => $font,
+			'font'       => $font === null ? null : $this->to_string_value($font),
 			'angle'      => $angle,
 			'offsetX'    => $offset_x,
 			'offsetY'    => $offset_y,
@@ -991,7 +1057,7 @@ class Imagick extends PHPThumb
 	 *
 	 * @return array{0: string, 1: string}
 	 */
-	protected function resolveTextAnchor(string $position): array
+	protected function resolve_text_anchor(string $position): array
 	{
 		$p = strtolower(trim($position));
 
@@ -1034,8 +1100,9 @@ class Imagick extends PHPThumb
 	 * (x, y) at which the text should be drawn.
 	 *
 	 * @param array{0: string, 1: string} $anchor
+	 * @return array{0: int, 1: int}
 	 */
-	protected function computeTextTopLeft(
+	protected function compute_text_top_left(
 		array $anchor,
 		int $offset_x, int $offset_y,
 		int $canvas_w, int $canvas_h,
@@ -1062,7 +1129,7 @@ class Imagick extends PHPThumb
 	/**
 	 * Check if the image can be scaled up
 	 */
-	private function checkingMaxSize(int $max_width, int $max_height): void
+	private function checking_max_size(int $max_width, int $max_height): void
 	{
 		if ($this->options['resizeUp'] === false)
 		{
@@ -1081,15 +1148,15 @@ class Imagick extends PHPThumb
 	 */
 	public function resize(int $max_width = 0, int $max_height = 0): Imagick
 	{
-		$this->checkingMaxSize($max_width, $max_height);
-		$this->calcImageSize($this->current_dimensions['width'], $this->current_dimensions['height']);
+		$this->checking_max_size($max_width, $max_height);
+		$this->calc_image_size($this->current_dimensions['width'], $this->current_dimensions['height']);
 
 		$this->old_image->thumbnailImage(
 			$this->new_dimensions['new_width'],
 			$this->new_dimensions['new_height'],
 			false
 			);
-		$this->resetImagePage();
+		$this->reset_image_page();
 
 		$this->current_dimensions['width']  = $this->new_dimensions['new_width'];
 		$this->current_dimensions['height'] = $this->new_dimensions['new_height'];
@@ -1119,8 +1186,8 @@ class Imagick extends PHPThumb
 			$height = intval(($width * $this->current_dimensions['height']) / $this->current_dimensions['width']);
 		}
 
-		$this->checkingMaxSize($width, $height);
-		$this->calcImageSizeStrict($this->current_dimensions['width'], $this->current_dimensions['height']);
+		$this->checking_max_size($width, $height);
+		$this->calc_image_size_strict($this->current_dimensions['width'], $this->current_dimensions['height']);
 
 		$resize_width  = $this->new_dimensions['new_width'];
 		$resize_height = $this->new_dimensions['new_height'];
@@ -1131,11 +1198,11 @@ class Imagick extends PHPThumb
 			false
 		);
 
-		$this->checkingMaxSize($width, $height);
+		$this->checking_max_size($width, $height);
 
 		// The crop rectangle is derived from the geometry of the resized
 		// image, not from the geometry it had before the thumbnail.
-		[$crop_width, $crop_height] = $this->applyAdaptiveCrop(
+		[$crop_width, $crop_height] = $this->apply_adaptive_crop(
 			$this->max_width,
 			$this->max_height
 		);
@@ -1158,15 +1225,15 @@ class Imagick extends PHPThumb
 			throw new InvalidArgumentException('$width must be numeric and greater than zero');
 		}
 
-		$this->checkingMaxSize($width, $height);
-		$this->calcImageSizeStrict($this->current_dimensions['width'], $this->current_dimensions['height']);
+		$this->checking_max_size($width, $height);
+		$this->calc_image_size_strict($this->current_dimensions['width'], $this->current_dimensions['height']);
 
 		$resize_width  = $this->new_dimensions['new_width'];
 		$resize_height = $this->new_dimensions['new_height'];
 
 		$this->old_image->thumbnailImage($resize_width, $resize_height, false);
 
-		$this->checkingMaxSize($width, $height);
+		$this->checking_max_size($width, $height);
 
 		if ($percent > 100)
 		{
@@ -1177,7 +1244,7 @@ class Imagick extends PHPThumb
 			$percent = 1;
 		}
 
-		[$crop_width, $crop_height] = $this->applyAdaptiveCrop(
+		[$crop_width, $crop_height] = $this->apply_adaptive_crop(
 			$this->max_width,
 			$this->max_height,
 			'percent',
@@ -1202,17 +1269,17 @@ class Imagick extends PHPThumb
 			throw new InvalidArgumentException('$width must be numeric and greater than zero');
 		}
 
-		$this->checkingMaxSize($width, $height);
-		$this->calcImageSizeStrict($this->current_dimensions['width'], $this->current_dimensions['height']);
+		$this->checking_max_size($width, $height);
+		$this->calc_image_size_strict($this->current_dimensions['width'], $this->current_dimensions['height']);
 
 		$resize_width  = $this->new_dimensions['new_width'];
 		$resize_height = $this->new_dimensions['new_height'];
 
 		$this->old_image->thumbnailImage($resize_width, $resize_height, false);
 
-		$this->checkingMaxSize($width, $height);
+		$this->checking_max_size($width, $height);
 
-		[$crop_width, $crop_height] = $this->applyAdaptiveCrop(
+		[$crop_width, $crop_height] = $this->apply_adaptive_crop(
 			$this->max_width,
 			$this->max_height,
 			'quadrant',
@@ -1235,7 +1302,7 @@ class Imagick extends PHPThumb
 	{
 		$this->percent = $percent;
 
-		$this->calcImageSizePercent($this->current_dimensions['width'], $this->current_dimensions['height']);
+		$this->calc_image_size_percent($this->current_dimensions['width'], $this->current_dimensions['height']);
 
 		return $this->resize($this->new_dimensions['new_width'], $this->new_dimensions['new_height']);
 	}
@@ -1290,7 +1357,7 @@ class Imagick extends PHPThumb
 		}
 
 		$this->old_image->cropImage($crop_width, $crop_height, $start_x, $start_y);
-		$this->resetImagePage();
+		$this->reset_image_page();
 
 		$this->current_dimensions['width']  = $crop_width;
 		$this->current_dimensions['height'] = $crop_height;
@@ -1318,10 +1385,11 @@ class Imagick extends PHPThumb
 	 */
 	public function rotateImageNDegrees(int $degrees): Imagick
 	{
-		$background_color = new ImagickPixel('rgb(' . $this->options['alphaMaskColor'][0] . ', ' . $this->options['alphaMaskColor'][1] . ', ' . $this->options['alphaMaskColor'][2] . ')');
+		$mask = $this->option_rgb('alphaMaskColor', [255, 255, 255]);
+		$background_color = new ImagickPixel(sprintf('rgb(%d, %d, %d)', $mask[0], $mask[1], $mask[2]));
 
 		$this->old_image->rotateImage($background_color, $degrees);
-		$this->resetImagePage();
+		$this->reset_image_page();
 
 		$background_color->destroy();
 
@@ -1465,7 +1533,7 @@ class Imagick extends PHPThumb
 	 */
 	public function sharpen(?int $amount = null): Imagick
 	{
-		$amount = $this->resolveSharpenAmount($amount);
+		$amount = $this->resolve_sharpen_amount($amount);
 
 		if ($amount === 0)
 		{
@@ -1558,7 +1626,7 @@ class Imagick extends PHPThumb
 			case self::FILTER_PREWITT:
 			case self::FILTER_ROBERTS:
 			case self::FILTER_SOBEL:
-				$this->applyConvolutionKernel(self::legacyFilterKernels()[$filter]);
+				$this->apply_convolution_kernel(self::legacy_filter_kernels()[$filter]);
 				break;
 
 			default:
@@ -1603,7 +1671,7 @@ class Imagick extends PHPThumb
 	 *
 	 * @return array<int, array<int, array<int, int>>>
 	 */
-	protected static function legacyFilterKernels(): array
+	protected static function legacy_filter_kernels(): array
 	{
 		return [
 			// 4-neighbour Laplacian.
@@ -1671,55 +1739,48 @@ class Imagick extends PHPThumb
 	 *
 	 * @throws RuntimeException If neither the native nor the PHP path works.
 	 */
-	protected function applyConvolutionKernel(array $kernel): void
+	protected function apply_convolution_kernel(array $kernel): void
 	{
 		$errors = [];
 
 		// ----- Native attempt: Imagick::convolveImage() ---------------------
-		if (method_exists(\Imagick::class, 'convolveImage'))
+		$variants = self::imagick_kernel_variants($kernel);
+
+		if ($variants === [])
 		{
-			$variants = self::imagickKernelVariants($kernel);
+			$errors[] = 'No ImagickKernel could be constructed from the filter matrix.';
+		}
 
-			if ($variants === [])
+		// The second parameter is a channel mask (not a scale) on the
+		// modern binding, and absent on the older one — both shapes are
+		// attempted.
+		$shapes = [
+			'kernel'         => static function (\ImagickKernel $k): array { return [$k]; },
+			'kernel,channel' => static function (\ImagickKernel $k): array { return [$k, self::imagick_channel_all()]; },
+		];
+
+		foreach ($variants as $label => $kernel_object)
+		{
+			foreach ($shapes as $shape_label => $shape)
 			{
-				$errors[] = 'No ImagickKernel could be constructed from the filter matrix.';
-			}
-
-			// The second parameter is a channel mask (not a scale) on the
-			// modern binding, and absent on the older one — both shapes are
-			// attempted.
-			$shapes = [
-				'kernel'         => static function ($k) { return [$k]; },
-				'kernel,channel' => static function ($k) { return [$k, self::imagickChannelAll()]; },
-			];
-
-			foreach ($variants as $label => $kernel_object)
-			{
-				foreach ($shapes as $shape_label => $shape)
+				try
 				{
-					try
-					{
-						$this->old_image->convolveImage(...$shape($kernel_object));
+					$this->old_image->convolveImage(...$shape($kernel_object));
 
-						return;
-					}
-					catch (\Throwable $e)
-					{
-						$errors[] = 'convolveImage(' . $label . ', ' . $shape_label . '): '
-							. get_class($e) . ': ' . $e->getMessage();
-					}
+					return;
+				}
+				catch (\Throwable $e)
+				{
+					$errors[] = 'convolveImage(' . $label . ', ' . $shape_label . '): '
+						. get_class($e) . ': ' . $e->getMessage();
 				}
 			}
-		}
-		else
-		{
-			$errors[] = 'Imagick::convolveImage() is not available in this ext-imagick build.';
 		}
 
 		// ----- PHP fallback ---------------------------------------------------
 		try
 		{
-			$this->applyConvolutionKernelInPhp($kernel);
+			$this->apply_convolution_kernel_in_php($kernel);
 
 			return;
 		}
@@ -1738,9 +1799,9 @@ class Imagick extends PHPThumb
 	 * filter matrix.
 	 *
 	 * ext-imagick 3.7+ accepts an ImagickKernel instead of a raw matrix.
-	 * The constructor cannot be introspected — ImagickKernel is an internal
-	 * class whose __construct is not registered in a way ReflectionMethod
-	 * can see — so the argument list is determined by trial.
+	 * ImagickKernel is an internal class without a public constructor, so
+	 * the kernel is built with the static ImagickKernel::fromMatrix()
+	 * factory, which takes the matrix and the origin of the kernel.
 	 *
 	 * Note that a variant may construct successfully and still be *empty* on
 	 * some builds; that is detected by the caller, which reports the
@@ -1750,7 +1811,7 @@ class Imagick extends PHPThumb
 	 *
 	 * @return array<string, \ImagickKernel>
 	 */
-	protected static function imagickKernelVariants(array $matrix): array
+	protected static function imagick_kernel_variants(array $matrix): array
 	{
 		if (!class_exists(\ImagickKernel::class))
 		{
@@ -1758,20 +1819,20 @@ class Imagick extends PHPThumb
 		}
 
 		$candidates = [
-			'matrix,Convolution' => [$matrix, 'Convolution'],
-			'matrix,convolution' => [$matrix, 'convolution'],
-			'matrix,Correlation'  => [$matrix, 'Correlation'],
-			'matrix'              => [$matrix],
-			'floats,Convolution'  => [self::toFloatMatrix($matrix), 'Convolution'],
+			'matrix' => $matrix,
+			'floats' => self::to_float_matrix($matrix),
 		];
 
 		$variants = [];
 
-		foreach ($candidates as $label => $arguments)
+		foreach ($candidates as $label => $candidate)
 		{
 			try
 			{
-				$variants[$label] = new \ImagickKernel(...$arguments);
+				$variants[$label] = \ImagickKernel::fromMatrix(
+					$candidate,
+					self::kernel_origin($candidate)
+					);
 			}
 			catch (\Throwable $e)
 			{
@@ -1783,13 +1844,40 @@ class Imagick extends PHPThumb
 	}
 
 	/**
+	 * Returns the origin of a kernel matrix — the element that is aligned
+	 * with the output pixel.
+	 *
+	 * The origin is the centre of the matrix, which is what ImageMagick
+	 * uses when no explicit origin is given.
+	 *
+	 * @param array<int, array<int, float|int>> $matrix
+	 *
+	 * @return array{0: int, 1: int}
+	 */
+	protected static function kernel_origin(array $matrix): array
+	{
+		$rows = count($matrix);
+		$columns = 0;
+
+		foreach ($matrix as $row)
+		{
+			$columns = max($columns, count($row));
+		}
+
+		return [
+			intdiv(max(0, $rows - 1), 2),
+			intdiv(max(0, $columns - 1), 2),
+		];
+	}
+
+	/**
 	 * Converts every kernel weight to a float.
 	 *
 	 * @param array<int, array<int, float|int>> $matrix
 	 *
 	 * @return array<int, array<int, float>>
 	 */
-	protected static function toFloatMatrix(array $matrix): array
+	protected static function to_float_matrix(array $matrix): array
 	{
 		$converted = [];
 
@@ -1809,7 +1897,7 @@ class Imagick extends PHPThumb
 	/**
 	 * Returns the "all channels" mask for the installed ext-imagick.
 	 */
-	protected static function imagickChannelAll(): int
+	protected static function imagick_channel_all(): int
 	{
 		if (defined('Imagick::CHANNEL_ALL'))
 		{
@@ -1824,7 +1912,7 @@ class Imagick extends PHPThumb
 	 *
 	 * This is the primary implementation on builds where the native
 	 * Imagick::convolveImage() cannot be used (see the class-level notes on
-	 * applyConvolutionKernel()).
+	 * apply_convolution_kernel()).
 	 *
 	 * The frame is pulled into PHP once via exportImagePixels() and written
 	 * back via importImagePixels(), so the image geometry is unchanged and
@@ -1833,7 +1921,7 @@ class Imagick extends PHPThumb
 	 *
 	 * @param array<int, array<int, float|int>> $kernel
 	 */
-	protected function applyConvolutionKernelInPhp(array $kernel): void
+	protected function apply_convolution_kernel_in_php(array $kernel): void
 	{
 		$width  = $this->old_image->getImageWidth();
 		$height = $this->old_image->getImageHeight();
@@ -1843,7 +1931,7 @@ class Imagick extends PHPThumb
 			return;
 		}
 
-		$frame = $this->exportFrame($width, $height);
+		$frame = $this->export_frame($width, $height);
 
 		if ($frame === null)
 		{
@@ -1853,7 +1941,7 @@ class Imagick extends PHPThumb
 				);
 		}
 
-		[$values, $channels, $map, $prefer_array] = $frame;
+		[$values, $channels, $map] = $frame;
 
 		$kernel_size = count($kernel);
 		$half        = intdiv($kernel_size, 2);
@@ -1903,9 +1991,9 @@ class Imagick extends PHPThumb
 
 				$source_index = (($y * $width) + $x) * $channels;
 
-				$output[] = self::clampQuantum($r);
-				$output[] = self::clampQuantum($g);
-				$output[] = self::clampQuantum($b);
+				$output[] = self::clamp_quantum($r);
+				$output[] = self::clamp_quantum($g);
+				$output[] = self::clamp_quantum($b);
 
 				if ($channels === 4)
 				{
@@ -1915,24 +2003,23 @@ class Imagick extends PHPThumb
 			}
 		}
 
-		$this->importFrame($width, $height, $output, $channels, $map, $prefer_array);
+		$this->import_frame($width, $height, $output, $map);
 	}
 
 	/**
 	 * Reads the frame as a flat list of integer channel values.
 	 *
-	 * exportImagePixels() behaves differently between ext-imagick
-	 * generations: it may return a binary string or an array of integers,
-	 * and the number of values written per pixel depends on the channels
-	 * the image actually carries rather than on the requested map (an RGB
-	 * JPEG asked for an 'RGBA' map comes back with three values per
-	 * pixel). The channel count is therefore derived from the data itself.
+	 * exportImagePixels() hands back one integer per channel per pixel, and
+	 * the number of values written per pixel depends on the channels the
+	 * image actually carries rather than on the requested map (an RGB JPEG
+	 * asked for an 'RGBA' map comes back with three values per pixel). The
+	 * channel count is therefore derived from the data itself.
 	 *
-	 * @return array{0: array<int, int>, 1: int, 2: string, 3: bool}|null
-	 *         [values, channels, import map, prefer array payload] — or null
-	 *         when no map produced a usable frame.
+	 * @return array{0: list<int>, 1: int, 2: string}|null
+	 *         [values, channels, import map] — or null when no map produced
+	 *         a usable frame.
 	 */
-	protected function exportFrame(int $width, int $height): ?array
+	protected function export_frame(int $width, int $height): ?array
 	{
 		$pixel_count = $width * $height;
 
@@ -1945,7 +2032,7 @@ class Imagick extends PHPThumb
 		{
 			try
 			{
-				$data = $this->old_image->exportImagePixels(
+				$values = $this->old_image->exportImagePixels(
 					0,
 					0,
 					$width,
@@ -1955,22 +2042,6 @@ class Imagick extends PHPThumb
 					);
 			}
 			catch (\Throwable $e)
-			{
-				continue;
-			}
-
-			if (is_string($data))
-			{
-				$values = unpack('C*', $data);
-				$values = ($values === false) ? [] : array_values($values);
-				$prefer_array = false;
-			}
-			elseif (is_array($data))
-			{
-				$values = array_values(array_map('intval', $data));
-				$prefer_array = true;
-			}
-			else
 			{
 				continue;
 			}
@@ -2005,7 +2076,7 @@ class Imagick extends PHPThumb
 			// was requested, so the two always agree.
 			$import_map = ($channels === 4) ? 'RGBA' : 'RGB';
 
-			return [$values, $channels, $import_map, $prefer_array];
+			return [$values, $channels, $import_map];
 		}
 
 		return null;
@@ -2015,89 +2086,52 @@ class Imagick extends PHPThumb
 	 * Writes the frame back into the working image.
 	 *
 	 * importImagePixels() takes seven arguments — x, y, width, height, map,
-	 * pixel type and the payload — and accepts the payload either as a
-	 * binary string or as an array of integers, depending on the build.
+	 * pixel type and the payload — and the payload is an array of channel
+	 * values.
 	 *
-	 * @param array<int, int> $values
+	 * @param list<int> $values
 	 */
-	protected function importFrame(
+	protected function import_frame(
 		int $width,
 		int $height,
 		array $values,
-		int $channels,
-		string $map,
-		bool $prefer_array
+		string $map
 		): void
 	{
-		$payloads = [];
-
-		if ($prefer_array)
+		try
 		{
-			$payloads['array']  = $values;
-			$payloads['string'] = self::packValues($values);
-		}
-		else
-		{
-			$payloads['string'] = self::packValues($values);
-			$payloads['array']  = $values;
-		}
+			$result = $this->old_image->importImagePixels(
+				0,
+				0,
+				$width,
+				$height,
+				$map,
+				\Imagick::PIXEL_CHAR,
+				$values
+				);
 
-		$errors = [];
-
-		foreach ($payloads as $label => $payload)
-		{
-			try
+			if ($result !== false)
 			{
-				$result = $this->old_image->importImagePixels(
-					0,
-					0,
-					$width,
-					$height,
-					$map,
-					\Imagick::PIXEL_CHAR,
-					$payload
-					);
-
-				if ($result !== false)
-				{
-					return;
-				}
-
-				$errors[] = $label . ': importImagePixels() returned false';
+				return;
 			}
-			catch (\Throwable $e)
-			{
-				$errors[] = $label . ': ' . get_class($e) . ': ' . $e->getMessage();
-			}
+
+			throw new RuntimeException('importImagePixels() returned false');
 		}
-
-		throw new RuntimeException(
-			'importImagePixels() failed for a ' . $width . 'x' . $height
-			. ' frame using the ' . $map . ' map: ' . implode(' | ', $errors)
-			);
-	}
-
-	/**
-	 * Packs a list of channel values into a binary string.
-	 *
-	 * @param array<int, int> $values
-	 */
-	protected static function packValues(array $values): string
-	{
-		$bytes = '';
-
-		foreach ($values as $value)
+		catch (\Throwable $e)
 		{
-			$bytes .= chr($value & 0xFF);
+			throw new RuntimeException(
+				'importImagePixels() failed for a ' . $width . 'x' . $height
+				. ' frame using the ' . $map . ' map: ' . $e->getMessage(),
+				0,
+				$e
+				);
 		}
-
-		return $bytes;
 	}
 
 	/**
 	 * Clamps a computed channel value to the 0..255 range.
 	 */
-	protected static function clampQuantum(float $value): int
+	protected static function clamp_quantum(float $value): int
 	{
 		if ($value <= 0)
 		{
@@ -2153,16 +2187,17 @@ class Imagick extends PHPThumb
 	/**
 	 * Adjusts contrast (chainable convenience wrapper).
 	 *
-	 * Implemented via Imagick::contrastImage(). Positive $level increases
-	 * contrast; negative $level decreases it. The magnitude of the effect
-	 * is not 1:1 with GD's IMG_FILTER_CONTRAST — this is a relative
-	 * adjustment, not a calibrated one.
+	 * Implemented via Imagick::contrastImage(), whose only parameter is a
+	 * boolean flag that switches ImageMagick's contrast-enhancing sharpening
+	 * pass on. ext-imagick has no API for a continuous contrast level, so
+	 * the magnitude and the sign of $level are not applied: a level of 0
+	 * disables the pass, any other level enables it.
 	 *
 	 * @param int $level Contrast offset. 0 = no change.
 	 */
 	public function contrast(int $level): Imagick
 	{
-		$this->old_image->contrastImage($level);
+		$this->old_image->contrastImage($level !== 0);
 
 		return $this;
 	}
@@ -2186,7 +2221,7 @@ class Imagick extends PHPThumb
 	 * Applies a pixelation effect (chainable convenience wrapper).
 	 *
 	 * Imagick has no native pixelate filter, so we emulate it by scaling the
-	 * image down to $blockSize-pixel blocks and then back to the original
+	 * image down to $block_size-pixel blocks and then back to the original
 	 * dimensions. The visual result is the same as GD's IMG_FILTER_PIXELATE.
 	 *
 	 * @param int $block_size Pixel block size in pixels. Must be >= 1.
@@ -2274,7 +2309,7 @@ class Imagick extends PHPThumb
 	public function show(bool $raw_data = false): Imagick
 	{
 		// Execute any plugins
-		$this->executePlugins();
+		$this->execute_plugins();
 
 		if (headers_sent() && php_sapi_name() != 'cli')
 		{
@@ -2284,11 +2319,11 @@ class Imagick extends PHPThumb
 		// Let Imagick name the format it is actually holding; the helper
 		// maps it to the correct mime type (including the aliases Imagick may report, e.g. "jpe" or "tif").
 		$image_format = (string) $this->old_image->getImageFormat();
-		$mime_type = self::mimeTypeForFormat($image_format);
+		$mime_type = self::mime_type_for_format($image_format);
 
 		// Apply the configured encoder quality so that streamed output
 		// matches what save() would have written to disk.
-		$quality = $this->qualityForFormat($image_format);
+		$quality = $this->quality_for_format($image_format);
 
 		if ($quality !== null)
 		{
@@ -2311,7 +2346,7 @@ class Imagick extends PHPThumb
 	public function getImageAsString(): string
 	{
 		// Execute any plugins
-		$this->executePlugins();
+		$this->execute_plugins();
 
 		return $this->old_image->getImagesBlob();
 	}
@@ -2322,11 +2357,11 @@ class Imagick extends PHPThumb
 	public function save(string $file_name, ?string $format = null): Imagick
 	{
 		// Execute any plugins
-		$this->executePlugins();
+		$this->execute_plugins();
 
 		$format = ($format !== null)
-			? self::normalizeFormatName($format)
-			: self::normalizeFormatName($this->format);
+			? self::normalize_format_name($format)
+			: self::normalize_format_name($this->format);
 
 		if (!is_writeable(dirname($file_name)))
 		{
@@ -2345,7 +2380,7 @@ class Imagick extends PHPThumb
 			}
 		}
 
-		$quality = $this->qualityForFormat($format);
+		$quality = $this->quality_for_format($format);
 
 		if ($quality !== null)
 		{
@@ -2354,7 +2389,7 @@ class Imagick extends PHPThumb
 
 		// Clear any leftover virtual canvas so the file is written at the
 		// origin rather than at the crop/rotate offset.
-		$this->resetImagePage();
+		$this->reset_image_page();
 
 		$this->old_image->setImageFormat($format);
 
@@ -2369,8 +2404,10 @@ class Imagick extends PHPThumb
 
 	/**
 	 * Sets options for all operations.
+	 *
+	 * @param array<string, mixed> $options
 	 */
-	public function setOptions(array $options = []): Imagick
+	public function setOptions(array $options = []): static
 	{
 		// A quality preset is expanded into the per-format quality options
 		// and merged *before* the caller's own options, so an explicit
@@ -2384,7 +2421,7 @@ class Imagick extends PHPThumb
 			if ($preset !== null && $preset !== '')
 			{
 				$options = array_merge(
-					$this->qualityPresetOptions((string) $preset),
+					$this->quality_preset_options($this->to_string_value($preset)),
 					$options
 					);
 			}
@@ -2392,6 +2429,7 @@ class Imagick extends PHPThumb
 
 		if (count($this->options) == 0)
 		{
+			/** @var array<string, mixed> $default_options */
 			$default_options = [
 				'resizeUp'              => false,
 				'avifQuality'           => 100,
@@ -2421,12 +2459,19 @@ class Imagick extends PHPThumb
 
 	/**
 	 * Returns $current_dimensions.
+	 *
+	 * @return array{width: int, height: int}
 	 */
 	public function getCurrentDimensions(): array
 	{
 		return $this->current_dimensions;
 	}
 
+	/**
+	 * Sets $current_dimensions.
+	 *
+	 * @param array{width: int, height: int} $current_dimensions
+	 */
 	public function setCurrentDimensions(array $current_dimensions): Imagick
 	{
 		$this->current_dimensions = $current_dimensions;
@@ -2460,6 +2505,8 @@ class Imagick extends PHPThumb
 
 	/**
 	 * Returns $new_dimensions.
+	 *
+	 * @return array{new_width: int, new_height: int}
 	 */
 	public function getNewDimensions(): array
 	{
@@ -2468,6 +2515,8 @@ class Imagick extends PHPThumb
 
 	/**
 	 * Sets $new_dimensions.
+	 *
+	 * @param array{new_width: int, new_height: int} $new_dimensions
 	 */
 	public function setNewDimensions(array $new_dimensions): Imagick
 	{
@@ -2478,6 +2527,8 @@ class Imagick extends PHPThumb
 
 	/**
 	 * Returns $options.
+	 *
+	 * @return array<string, mixed>
 	 */
 	public function getOptions(): array
 	{
@@ -2505,7 +2556,7 @@ class Imagick extends PHPThumb
 	/**
 	 * Returns $old_image.
 	 */
-	public function getOldImage(): ?\Imagick
+	public function getOldImage(): \Imagick
 	{
 		return $this->old_image;
 	}
@@ -2567,13 +2618,14 @@ class Imagick extends PHPThumb
 	 *
 	 * @return array{0: int, 1: int} The resulting [width, height].
 	 */
-	protected function applyAdaptiveCrop(
+	protected function apply_adaptive_crop(
 		int $max_width,
 		int $max_height,
 		string $mode = 'center',
 		int $percent = 50,
 		string $quadrant = 'C'
-	): array {
+	): array
+	{
 		$width  = $this->old_image->getImageWidth();
 		$height = $this->old_image->getImageHeight();
 
@@ -2622,7 +2674,7 @@ class Imagick extends PHPThumb
 		}
 
 		$this->old_image->cropImage($crop_width, $crop_height, $crop_x, $crop_y);
-		$this->resetImagePage();
+		$this->reset_image_page();
 
 		return [
 			$this->old_image->getImageWidth(),
@@ -2633,18 +2685,11 @@ class Imagick extends PHPThumb
 	/**
 	 * Clamps the shadow blur radius to a usable range.
 	 *
-	 * @param mixed $blur The raw 'shadow' => 'blur' option value.
+	 * @param int $blur The 'shadow' => 'blur' option value.
 	 * @return int The blur radius, 0 (no blur) to 10.
 	 */
-	protected function resolveShadowBlur($blur): int
+	protected function resolve_shadow_blur(int $blur): int
 	{
-		if (!is_numeric($blur))
-		{
-			return 0;
-		}
-
-		$blur = (int) round((float) $blur);
-
 		if ($blur < 0)
 		{
 			return 0;
@@ -2661,24 +2706,21 @@ class Imagick extends PHPThumb
 	 * exist in ext-imagick 3.4.x. The modern API is preferred, with the
 	 * legacy one as a fallback.
 	 */
-	protected function ensureAlphaChannel(\Imagick $image): void
+	protected function ensure_alpha_channel(\Imagick $image): void
 	{
-		if (method_exists($image, 'getImageAlphaChannel') && $image->getImageAlphaChannel())
+		if ($image->getImageAlphaChannel())
 		{
 			return;
 		}
 
-		if (method_exists($image, 'setImageAlphaChannel') && defined('Imagick::ALPHACHANNEL_ACTIVATE'))
+		if (defined('Imagick::ALPHACHANNEL_ACTIVATE'))
 		{
 			$image->setImageAlphaChannel(\Imagick::ALPHACHANNEL_ACTIVATE);
 
 			return;
 		}
 
-		if (method_exists($image, 'setImageMatte'))
-		{
-			$image->setImageMatte(true);
-		}
+		$image->setImageMatte(true);
 	}
 
 	/**
@@ -2689,8 +2731,14 @@ class Imagick extends PHPThumb
 	 * pixel of the layer carries the shadow hue. The blur mixes the RGB and
 	 * the alpha channel independently, which means the shadow keeps its
 	 * uniform colour instead of bleeding black into its edges.
+	 *
+	 * @param list<string> $lines     The text lines to draw.
+	 * @param list<int>    $line_xs   The x offset of every line.
+	 * @param list<int>    $baselines The baseline of every line.
+	 * @param TextOptions  $cfg       The resolved text() options.
+	 * @param Rgb          $shadow_rgb The shadow colour.
 	 */
-	protected function drawImagickBlurredShadow(
+	protected function draw_imagick_blurred_shadow(
 		\ImagickDraw $shadow_draw,
 		array $lines,
 		array $line_xs,
@@ -2713,7 +2761,7 @@ class Imagick extends PHPThumb
 			))
 		);
 
-		$this->ensureAlphaChannel($layer);
+		$this->ensure_alpha_channel($layer);
 
 		foreach ($lines as $i => $line)
 		{
@@ -2756,17 +2804,14 @@ class Imagick extends PHPThumb
 	 * when it is composited or written out, so it is cleared after every
 	 * geometry change.
 	 */
-	protected function resetImagePage(): void
+	protected function reset_image_page(): void
 	{
-		if ($this->old_image instanceof \Imagick)
-		{
-			$this->old_image->setImagePage(
-				$this->old_image->getImageWidth(),
-				$this->old_image->getImageHeight(),
-				0,
-				0
-				);
-		}
+		$this->old_image->setImagePage(
+			$this->old_image->getImageWidth(),
+			$this->old_image->getImageHeight(),
+			0,
+			0
+			);
 	}
 
 	/**
@@ -2775,7 +2820,7 @@ class Imagick extends PHPThumb
 	 *
 	 * @return array<string, string>
 	 */
-	protected function qualityOptionMap(): array
+	protected function quality_option_map(): array
 	{
 		return [
 			'AVIF' => 'avifQuality',
@@ -2802,23 +2847,30 @@ class Imagick extends PHPThumb
 	 *
 	 * @param string $format Format name in any case (e.g. 'JPEG', 'jpg', 'JXL').
 	 */
-	protected function qualityForFormat(string $format): ?int
+	protected function quality_for_format(string $format): ?int
 	{
-		$quality = match (self::normalizeFormatName($format)) {
-			'AVIF' => $this->options['avifQuality'],
-			'JPEG' => $this->options['jpegQuality'],
-			'JXL'  => $this->options['jxlQuality'],
-			'WEBP' => $this->options['webpQuality'],
+		$quality = match (self::normalize_format_name($format)) {
+			'AVIF' => $this->options['avifQuality'] ?? null,
+			'JPEG' => $this->options['jpegQuality'] ?? null,
+			'JXL'  => $this->options['jxlQuality'] ?? null,
+			'WEBP' => $this->options['webpQuality'] ?? null,
 			default => null,
 		};
 
-		return ($quality === null) ? null : (int) $quality;
+		if ($quality === null)
+		{
+			return null;
+		}
+
+		return $this->to_integer($quality);
 	}
 
 	/**
 	 * Calculates a new width and height for the image based on $this->max_width and the provided dimensions
+	 *
+	 * @return array{new_width: int, new_height: int}
 	 */
-	protected function calcWidth(int $width, int $height): array
+	protected function calc_width(int $width, int $height): array
 	{
 		$new_width_percentage = (100 * $this->max_width) / $width;
 		$new_height = ($height * $new_width_percentage) / 100;
@@ -2831,37 +2883,42 @@ class Imagick extends PHPThumb
 
 	/**
 	 * Calculates a new width and height for the image based on $this->max_height and the provided dimensions
+	 *
+	 * @return array{new_width: int, new_height: int}
 	 */
-	protected function calcHeight(int $width, int $height): array
+	protected function calc_height(int $width, int $height): array
 	{
 		$new_height_percentage = (100 * $this->max_height) / $height;
 		$new_width = ($width * $new_height_percentage) / 100;
 
 		return [
-			'new_width'  => ceil($new_width),
-			'new_height' => ceil($this->max_height)
+			'new_width'  => (int) ceil($new_width),
+			'new_height' => (int) ceil($this->max_height)
 		];
 	}
 
 	/**
 	 * Calculates a new width and height for the image based on $this->percent and the provided dimensions
+	 *
+	 * @return array{new_width: int, new_height: int}
 	 */
-	protected function calcPercent(int $width, int $height): array
+	protected function calc_percent(int $width, int $height): array
 	{
 		$new_width  = ($width * $this->percent) / 100;
 		$new_height = ($height * $this->percent) / 100;
 
 		return [
-			'new_width'  => ceil($new_width),
-			'new_height' => ceil($new_height)
+			'new_width'  => (int) ceil($new_width),
+			'new_height' => (int) ceil($new_height)
 		];
 	}
 
 	/**
 	 * Calculates the new image dimensions
 	 */
-	protected function calcImageSize(int $width, int $height): void
+	protected function calc_image_size(int $width, int $height): void
 	{
+		/** @var array{new_width: int, new_height: int} $new_size */
 		$new_size = [
 			'new_width'  => $width,
 			'new_height' => $height
@@ -2869,21 +2926,21 @@ class Imagick extends PHPThumb
 
 		if ($this->max_width > 0)
 		{
-			$new_size = $this->calcWidth($width, $height);
+			$new_size = $this->calc_width($width, $height);
 
 			if ($this->max_height > 0 && $new_size['new_height'] > $this->max_height)
 			{
-				$new_size = $this->calcHeight($new_size['new_width'], $new_size['new_height']);
+				$new_size = $this->calc_height($new_size['new_width'], $new_size['new_height']);
 			}
 		}
 
 		if ($this->max_height > 0)
 		{
-			$new_size = $this->calcHeight($width, $height);
+			$new_size = $this->calc_height($width, $height);
 
 			if ($this->max_width > 0 && $new_size['new_width'] > $this->max_width)
 			{
-				$new_size = $this->calcWidth($new_size['new_width'], $new_size['new_height']);
+				$new_size = $this->calc_width($new_size['new_width'], $new_size['new_height']);
 			}
 		}
 
@@ -2893,49 +2950,47 @@ class Imagick extends PHPThumb
 	/**
 	 * Calculates new image dimensions, not allowing the width and height to be less than either the max width or height
 	 */
-	protected function calcImageSizeStrict(int $width, int $height): void
+	protected function calc_image_size_strict(int $width, int $height): void
 	{
-		$new_dimensions = $this->getCurrentDimensions();
-
 		if ($this->max_width >= $this->max_height)
 		{
 			if ($width > $height)
 			{
-				$new_dimensions = $this->calcHeight($width, $height);
+				$new_dimensions = $this->calc_height($width, $height);
 
 				if ($new_dimensions['new_width'] < $this->max_width)
 				{
-					$new_dimensions = $this->calcWidth($width, $height);
+					$new_dimensions = $this->calc_width($width, $height);
 				}
 			}
-			else if ($height >= $width)
+			else
 			{
-				$new_dimensions = $this->calcWidth($width, $height);
+				$new_dimensions = $this->calc_width($width, $height);
 
 				if ($new_dimensions['new_height'] < $this->max_height)
 				{
-					$new_dimensions = $this->calcHeight($width, $height);
+					$new_dimensions = $this->calc_height($width, $height);
 				}
 			}
 		}
-		else if ($this->max_height > $this->max_width)
+		else
 		{
 			if ($width >= $height)
 			{
-				$new_dimensions = $this->calcWidth($width, $height);
+				$new_dimensions = $this->calc_width($width, $height);
 
 				if ($new_dimensions['new_height'] < $this->max_height)
 				{
-					$new_dimensions = $this->calcHeight($width, $height);
+					$new_dimensions = $this->calc_height($width, $height);
 				}
 			}
-			else if ($height > $width)
+			else
 			{
-				$new_dimensions = $this->calcHeight($width, $height);
+				$new_dimensions = $this->calc_height($width, $height);
 
 				if ($new_dimensions['new_width'] < $this->max_width)
 				{
-					$new_dimensions = $this->calcWidth($width, $height);
+					$new_dimensions = $this->calc_width($width, $height);
 				}
 			}
 		}
@@ -2946,11 +3001,11 @@ class Imagick extends PHPThumb
 	/**
 	 * Calculates new dimensions based on $this->percent and the provided dimensions
 	 */
-	protected function calcImageSizePercent(int $width, int $height): void
+	protected function calc_image_size_percent(int $width, int $height): void
 	{
 		if ($this->percent > 0)
 		{
-			$this->new_dimensions = $this->calcPercent($width, $height);
+			$this->new_dimensions = $this->calc_percent($width, $height);
 		}
 	}
 
@@ -2966,15 +3021,8 @@ class Imagick extends PHPThumb
 	 *
 	 * @throws Exception
 	 */
-	protected function determineFormat(): void
+	protected function determine_format(): void
 	{
-		if (!$this->old_image instanceof \Imagick)
-		{
-			throw new Exception(
-				'Could not determine format: the image has not been loaded.'
-				);
-		}
-
 		$format = strtoupper(trim((string) $this->old_image->getImageFormat()));
 
 		if ($format === '' || $format === 'UNKNOWN')
@@ -3003,7 +3051,7 @@ class Imagick extends PHPThumb
 			};
 		}
 
-		$this->format = self::normalizeFormatName($format);
+		$this->format = self::normalize_format_name($format);
 	}
 
 	/**
@@ -3014,7 +3062,7 @@ class Imagick extends PHPThumb
 	 * on. Everything downstream (save(), the plugins, the mime headers) works
 	 * on the canonical name.
 	 */
-	protected static function normalizeFormatName(string $format): string
+	protected static function normalize_format_name(string $format): string
 	{
 		$format = strtoupper(trim($format));
 
@@ -3041,13 +3089,13 @@ class Imagick extends PHPThumb
 	/**
 	 * Returns every format name that refers to the same codec.
 	 *
-	 * Used by verifyFormatCompatibility() so that a format reported under an
+	 * Used by verify_format_compatibility() so that a format reported under an
 	 * alias (JPG vs. JPEG, TIF vs. TIFF, …) is not mistaken for an
 	 * unsupported format.
 	 *
 	 * @return string[]
 	 */
-	protected static function formatAliases(string $format): array
+	protected static function format_aliases(string $format): array
 	{
 		$format = strtoupper($format);
 
@@ -3070,7 +3118,7 @@ class Imagick extends PHPThumb
 	 *
 	 * @param string $format Format name in any case (e.g. "JPEG", "jpg").
 	 */
-	protected static function mimeTypeForFormat(string $format): string
+	protected static function mime_type_for_format(string $format): string
 	{
 		$format = strtolower(trim($format));
 
@@ -3100,7 +3148,7 @@ class Imagick extends PHPThumb
 	 *
 	 * @throws Exception
 	 */
-	protected function verifyFormatCompatibility(): void
+	protected function verify_format_compatibility(): void
 	{
 		$format_to_check = strtoupper($this->format);
 
@@ -3112,7 +3160,7 @@ class Imagick extends PHPThumb
 		{
 			// Imagick may register a codec under an alias only (JPG vs. JPEG,
 			// TIF vs. TIFF, ...), so accept any known alias as a match.
-			$aliases = self::formatAliases($format_to_check);
+			$aliases = self::format_aliases($format_to_check);
 
 			foreach ($supported_formats as $format)
 			{

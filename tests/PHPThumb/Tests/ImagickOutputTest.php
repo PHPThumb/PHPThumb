@@ -21,117 +21,124 @@ class ImagickOutputTest extends TestCase
 		$this->thumb = new Imagick(__DIR__ . '/../../resources/test.jpg');
 	}
 
-	public function testSaveJpeg()
+	public function test_save_jpeg(): void
 	{
-		$tempFile = __DIR__ . '/../../resources/imagick_output.jpg';
-		$this->thumb->save($tempFile);
+		$temp_file = __DIR__ . '/../../resources/imagick_output.jpg';
+		$this->thumb->save($temp_file);
 
-		self::assertFileExists($tempFile);
+		self::assertFileExists($temp_file);
 
-		$info = getimagesize($tempFile);
+		$info = getimagesize($temp_file);
+
+		self::assertNotFalse($info);
 		self::assertSame(IMAGETYPE_JPEG, $info[2]);
 
-		unlink($tempFile);
+		unlink($temp_file);
 	}
 
-	public function testSavePng()
+	public function test_save_png(): void
 	{
-		$tempFile = __DIR__ . '/../../resources/imagick_output.png';
-		$this->thumb->save($tempFile, 'PNG');
+		$temp_file = __DIR__ . '/../../resources/imagick_output.png';
+		$this->thumb->save($temp_file, 'PNG');
 
-		self::assertFileExists($tempFile);
+		self::assertFileExists($temp_file);
 
-		$info = getimagesize($tempFile);
+		$info = getimagesize($temp_file);
+
+		self::assertNotFalse($info);
 		self::assertSame(IMAGETYPE_PNG, $info[2]);
 
-		unlink($tempFile);
+		unlink($temp_file);
 	}
 
-	public function testSaveWebp()
+	public function test_save_webp(): void
 	{
-		$tempFile = __DIR__ . '/../../resources/imagick_output.webp';
-		$this->thumb->save($tempFile, 'WEBP');
+		$temp_file = __DIR__ . '/../../resources/imagick_output.webp';
+		$this->thumb->save($temp_file, 'WEBP');
 
-		self::assertFileExists($tempFile);
+		self::assertFileExists($temp_file);
 
-		$info = getimagesize($tempFile);
+		$info = getimagesize($temp_file);
+
+		self::assertNotFalse($info);
 		self::assertSame(IMAGETYPE_WEBP, $info[2]);
 
-		unlink($tempFile);
+		unlink($temp_file);
 	}
 
-	public function testSaveGif()
+	public function test_save_gif(): void
 	{
-		$tempFile = __DIR__ . '/../../resources/imagick_output.gif';
-		$this->thumb->save($tempFile, 'GIF');
+		$temp_file = __DIR__ . '/../../resources/imagick_output.gif';
+		$this->thumb->save($temp_file, 'GIF');
 
-		self::assertFileExists($tempFile);
+		self::assertFileExists($temp_file);
 
-		$info = getimagesize($tempFile);
+		$info = getimagesize($temp_file);
+
+		self::assertNotFalse($info);
 		self::assertSame(IMAGETYPE_GIF, $info[2]);
 
-		unlink($tempFile);
+		unlink($temp_file);
 	}
 
-	public function testSaveUnwritableDirectory()
+	public function test_save_unwritable_directory(): void
 	{
 		$this->expectException(RuntimeException::class);
 		$this->thumb->save('/this/path/does/not/exist/output.jpg');
 	}
 
-	public function testGetImageAsString()
+	public function test_get_image_as_string(): void
 	{
 		$this->thumb->resize(100, 100);
 
-		$imageData = $this->thumb->getImageAsString();
+		$image_data = $this->thumb->getImageAsString();
 
-		self::assertNotEmpty($imageData);
-		self::assertIsString($imageData);
+		self::assertNotEmpty($image_data);
 		// JPEG starts with the magic bytes FF D8 FF
-		self::assertSame("\xFF\xD8\xFF", substr($imageData, 0, 3));
+		self::assertSame("\xFF\xD8\xFF", substr($image_data, 0, 3));
 	}
 
-	public function testSaveWithQuality()
+	public function test_save_with_quality(): void
 	{
-		$tempFile = __DIR__ . '/../../resources/imagick_output_quality.jpg';
+		$temp_file = __DIR__ . '/../../resources/imagick_output_quality.jpg';
 
 		$this->thumb->setOptions(['jpegQuality' => 50]);
 		$this->thumb->resize(100, 100);
-		$this->thumb->save($tempFile, 'JPEG');
+		$this->thumb->save($temp_file, 'JPEG');
 
-		self::assertFileExists($tempFile);
+		self::assertFileExists($temp_file);
 
 		// Verify the saved file is a valid JPEG of expected dimensions
-		$reloaded = new ImagickExt($tempFile);
+		$reloaded = new ImagickExt($temp_file);
 		self::assertEquals(100, $reloaded->getImageWidth());
 		self::assertEqualsWithDelta(75, $reloaded->getImageHeight(), 1);
 
-		unlink($tempFile);
+		unlink($temp_file);
 	}
 
-	public function testSavePreservesFormat()
+	public function test_save_preserves_format(): void
 	{
-		$tempFile = __DIR__ . '/../../resources/imagick_preserve.jpg';
+		$temp_file = __DIR__ . '/../../resources/imagick_preserve.jpg';
 
 		$this->thumb->resize(100, 100);
-		$this->thumb->save($tempFile);
+		$this->thumb->save($temp_file);
 
-		$reloaded = new Imagick($tempFile);
+		$reloaded = new Imagick($temp_file);
 		self::assertSame('JPEG', $reloaded->getFormat());
 
-		unlink($tempFile);
+		unlink($temp_file);
 	}
 
-	public function testSaveCreatesValidImage()
+	public function test_save_creates_valid_image(): void
 	{
-		$tempFile = __DIR__ . '/../../resources/imagick_roundtrip.png';
+		$temp_file = __DIR__ . '/../../resources/imagick_roundtrip.png';
 
-		$this->thumb->save($tempFile, 'PNG');
+		$this->thumb->save($temp_file, 'PNG');
 
-		$reloaded = new Imagick($tempFile);
+		$reloaded = new Imagick($temp_file);
 		self::assertSame(500, $reloaded->getCurrentDimensions()['width']);
 		self::assertSame(375, $reloaded->getCurrentDimensions()['height']);
 
-		unlink($tempFile);
+		unlink($temp_file);
 	}
 }

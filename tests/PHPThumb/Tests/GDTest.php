@@ -3,6 +3,7 @@ namespace PHPThumb\Tests;
 
 use PHPThumb\GD;
 use PHPUnit\Framework\TestCase;
+use WeakReference;
 
 class GDTest extends TestCase
 {
@@ -21,7 +22,7 @@ class GDTest extends TestCase
 		$this->webp	= new GD(__DIR__ . '/../../resources/test.webp');
 	}
 
-	public function testLoadFileTypes()
+	public function test_load_file_types(): void
 	{
 		self::assertSame('AVIF',	$this->avif->getFormat());
 		self::assertSame('GIF',		$this->gif->getFormat());
@@ -34,24 +35,35 @@ class GDTest extends TestCase
 	 * This test might seem pointless but it runs the __destruct and gets us to
 	 * 100% code coverage.
 	 */
-	public function testImageDestroy()
+	public function test_image_destroy(): void
 	{
-		$testImage = new GD(__DIR__ . '/../../resources/test.gif');
-		unset($testImage);
-		self::assertSame(false, isset($testImage));
+		$test_image = new GD(__DIR__ . '/../../resources/test.gif');
+		$reference = WeakReference::create($test_image);
+
+		unset($test_image);
+
+		self::assertNull(
+			$reference->get(),
+			'the thumbnail must be released when it goes out of scope'
+			);
 	}
 
 	/**
 	 * This test first resize a webp image and then save it in a temp file.
 	 * Load the image file and test if the resulting image have a width of 200 px.
 	 */
-	public function testWebp()
+	public function test_webp(): void
 	{
 		$this->webp->adaptiveResize(200, 200);
-		$tempFile = __DIR__. '/../../resources/resize.webp';
-		fwrite(fopen($tempFile, 'w'), $this->webp->getImageAsString());
-		$testing = new GD($tempFile);
+		$temp_file = __DIR__. '/../../resources/resize.webp';
+		$handle   = fopen($temp_file, 'w');
+
+		self::assertNotFalse($handle);
+
+		fwrite($handle, $this->webp->getImageAsString());
+		fclose($handle);
+		$testing = new GD($temp_file);
 		self::assertSame(200, $testing->getCurrentDimensions()['width']);
-		unlink($tempFile);
+		unlink($temp_file);
 	}
 }

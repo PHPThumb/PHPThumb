@@ -6,128 +6,136 @@ use PHPUnit\Framework\TestCase;
 
 class ImagickAutoOrientTest extends TestCase
 {
-    protected Imagick $thumb;
+	protected Imagick $thumb;
 
-    protected function setUp(): void
-    {
-        if (!extension_loaded('imagick')) {
-            $this->markTestSkipped('ext-imagick is not available');
-        }
+	protected function setUp(): void
+	{
+		if (!extension_loaded('imagick'))
+		{
+			$this->markTestSkipped('ext-imagick is not available');
+		}
 
-        $this->thumb = new Imagick(__DIR__ . '/../../resources/test.jpg');
-    }
+		$this->thumb = new Imagick(__DIR__ . '/../../resources/test.jpg');
+	}
 
-    public function testAutoOrientReturnsSelf(): void
-    {
-        self::assertInstanceOf(Imagick::class, $this->thumb->autoOrient());
-    }
+	public function test_auto_orient_returns_self(): void
+	{
+		self::assertInstanceOf(Imagick::class, $this->thumb->autoOrient());
+	}
 
-    public function testAutoOrientIsNoOpWithoutExif(): void
-    {
-        $w = $this->thumb->getCurrentDimensions()['width'];
-        $h = $this->thumb->getCurrentDimensions()['height'];
+	public function test_auto_orient_is_no_op_without_exif(): void
+	{
+		$w = $this->thumb->getCurrentDimensions()['width'];
+		$h = $this->thumb->getCurrentDimensions()['height'];
 
-        $result = $this->thumb->autoOrient();
+		$result = $this->thumb->autoOrient();
 
-        self::assertSame($w, $this->thumb->getCurrentDimensions()['width']);
-        self::assertSame($h, $this->thumb->getCurrentDimensions()['height']);
-        self::assertInstanceOf(Imagick::class, $result);
-    }
+		self::assertSame($w, $this->thumb->getCurrentDimensions()['width']);
+		self::assertSame($h, $this->thumb->getCurrentDimensions()['height']);
+		self::assertInstanceOf(Imagick::class, $result);
+	}
 
-    public function testAutoOrientRotatesExifSix(): void
-    {
-    	$fixture = __DIR__ . '/../../resources/exif_orientation.jpg';
+	public function test_auto_orient_rotates_exif_six(): void
+	{
+		$fixture = __DIR__ . '/../../resources/exif_orientation.jpg';
 
-    	if (!file_exists($fixture)) {
-    		$this->markTestSkipped(
-    			'exif_orientation.jpg fixture missing — run ' .
-    			'tests/resources/generate_exif_fixture.php'
-    			);
-    	}
+		if (!file_exists($fixture))
+		{
+			$this->markTestSkipped(
+				'exif_orientation.jpg fixture missing — run ' .
+				'tests/resources/generate_exif_fixture.php'
+				);
+		}
 
-    	$img = new Imagick($fixture);
-    	$orientation = $img->getOldImage()->getImageOrientation();
+		$img = new Imagick($fixture);
+		$orientation = $img->getOldImage()->getImageOrientation();
 
-    	// The fallback fixture writer has no EXIF-injection tooling, so the
-    	// file may exist without an Orientation tag set to RIGHTTOP. Skip
-    	// rather than fail in that case.
-    	if ($orientation !== \Imagick::ORIENTATION_RIGHTTOP) {
-    		$this->markTestSkipped(
-    			'fixture lacks EXIF Orientation = 6 — regenerate with ext-imagick ' .
-    			'or exiftool'
-    			);
-    	}
+		// The fallback fixture writer has no EXIF-injection tooling, so the
+		// file may exist without an Orientation tag set to RIGHTTOP. Skip
+		// rather than fail in that case.
+		if ($orientation !== \Imagick::ORIENTATION_RIGHTTOP)
+		{
+			$this->markTestSkipped(
+				'fixture lacks EXIF Orientation = 6 — regenerate with ext-imagick ' .
+				'or exiftool'
+				);
+		}
 
-    	$img->autoOrient();
+		$img->autoOrient();
 
-    	self::assertSame(
-    		\Imagick::ORIENTATION_TOPLEFT,
-    		$img->getOldImage()->getImageOrientation()
-    		);
-    	self::assertSame(200, $img->getCurrentDimensions()['width']);
-    	self::assertSame(400, $img->getCurrentDimensions()['height']);
-    }
+		self::assertSame(
+			\Imagick::ORIENTATION_TOPLEFT,
+			$img->getOldImage()->getImageOrientation()
+			);
+		self::assertSame(200, $img->getCurrentDimensions()['width']);
+		self::assertSame(400, $img->getCurrentDimensions()['height']);
+	}
 
-    public function testAutoOrientIsChainable(): void
-    {
-        $result = $this->thumb
-            ->autoOrient()
-            ->resize(200, 0)
-            ->sharpen(50);
+	public function test_auto_orient_is_chainable(): void
+	{
+		$result = $this->thumb
+			->autoOrient()
+			->resize(200, 0)
+			->sharpen(50);
 
-        self::assertInstanceOf(Imagick::class, $result);
-        self::assertSame(200, $this->thumb->getCurrentDimensions()['width']);
-    }
+		self::assertInstanceOf(Imagick::class, $result);
+		self::assertSame(200, $this->thumb->getCurrentDimensions()['width']);
+	}
 
-    /**
-     * Uses a genuinely tagged fixture: the previous version used a JPEG
-     * with no EXIF at all, so the assertion was vacuous.
-     */
-    public function testAutoOrientIsIdempotent(): void
-    {
-    	$fixture = $this->resolveExifFixture();
+	/**
+	 * Uses a genuinely tagged fixture: the previous version used a JPEG
+	 * with no EXIF at all, so the assertion was vacuous.
+	 */
+	public function test_auto_orient_is_idempotent(): void
+	{
+		$fixture = $this->resolve_exif_fixture();
 
-    	if ($fixture === null) {
-    		$this->markTestSkipped(
-    			'No usable EXIF fixture could be produced — ext-gd is required'
-    			);
-    	}
+		if ($fixture === null)
+		{
+			$this->markTestSkipped(
+				'No usable EXIF fixture could be produced — ext-gd is required'
+				);
+		}
 
-    	$img = new \PHPThumb\Imagick($fixture);
+		$img = new \PHPThumb\Imagick($fixture);
 
-    	$img->autoOrient();
+		$img->autoOrient();
 
-    	$w = $img->getCurrentDimensions()['width'];
-    	$h = $img->getCurrentDimensions()['height'];
+		$w = $img->getCurrentDimensions()['width'];
+		$h = $img->getCurrentDimensions()['height'];
 
-    	self::assertSame(200, $w);
-    	self::assertSame(400, $h);
+		self::assertSame(200, $w);
+		self::assertSame(400, $h);
 
-    	$img->autoOrient();
+		$img->autoOrient();
 
-    	self::assertSame($w, $img->getCurrentDimensions()['width']);
-    	self::assertSame($h, $img->getCurrentDimensions()['height']);
-    }
+		self::assertSame($w, $img->getCurrentDimensions()['width']);
+		self::assertSame($h, $img->getCurrentDimensions()['height']);
+	}
 
-    private function resolveExifFixture(): ?string
-    {
-    	require_once __DIR__ . '/../../resources/exif_writer.php';
+	private function resolve_exif_fixture(): ?string
+	{
+		require_once __DIR__ . '/../../resources/exif_writer.php';
 
-    	$fixture = __DIR__ . '/../../resources/exif_orientation.jpg';
+		$fixture = __DIR__ . '/../../resources/exif_orientation.jpg';
 
-    	if (file_exists($fixture) && \ExifFixtureWriter::orientation($fixture) === 6) {
-    		return $fixture;
-    	}
+		if (file_exists($fixture) && \ExifFixtureWriter::orientation($fixture) === 6)
+		{
+			return $fixture;
+		}
 
-    	$path = sys_get_temp_dir()
-    	. '/phpthumb_exif_orientation_' . getmypid() . '.jpg';
+		$path = sys_get_temp_dir()
+		. '/phpthumb_exif_orientation_' . getmypid() . '.jpg';
 
-    	try {
-    		\ExifFixtureWriter::write($path, 6);
-    	} catch (\Throwable $e) {
-    		return null;
-    	}
+		try
+		{
+			\ExifFixtureWriter::write($path, 6);
+		}
+		catch (\Throwable $e)
+		{
+			return null;
+		}
 
-    	return $path;
-    }
+		return $path;
+	}
 }

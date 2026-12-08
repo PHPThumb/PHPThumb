@@ -12,7 +12,7 @@ use PHPUnit\Framework\TestCase;
  */
 class QualityPresetTest extends TestCase
 {
-	public function testQualityPresetsConstantListsEveryPreset(): void
+	public function test_quality_presets_constant_lists_every_preset(): void
 	{
 		self::assertSame(
 			['off', 'max', 'high', 'medium', 'low'],
@@ -20,7 +20,7 @@ class QualityPresetTest extends TestCase
 			);
 	}
 
-	public function testGetQualityPresetsReturnsThePresetNames(): void
+	public function test_get_quality_presets_returns_the_preset_names(): void
 	{
 		self::assertSame(
 			['off', 'max', 'high', 'medium', 'low'],
@@ -29,13 +29,19 @@ class QualityPresetTest extends TestCase
 		self::assertSame(array_keys(PHPThumb::QUALITY_PRESETS), PHPThumb::getQualityPresets());
 	}
 
-	#[DataProvider('presetProvider')]
-	public function testGetQualityPresetReturnsThePerFormatMatrix(string $preset, array $expected): void
+	/**
+	 * @param array{jpeg: int|null, webp: int|null, avif: int|null, jxl: int|null} $expected
+	 */
+	#[DataProvider('preset_provider')]
+	public function test_get_quality_preset_returns_the_per_format_matrix(string $preset, array $expected): void
 	{
 		self::assertSame($expected, PHPThumb::getQualityPreset($preset));
 	}
 
-	public static function presetProvider(): array
+	/**
+	 * @return array<string, array{0: string, 1: array{jpeg: int|null, webp: int|null, avif: int|null, jxl: int|null}}>
+	 */
+	public static function preset_provider(): array
 	{
 		return [
 			'off' => [
@@ -86,7 +92,7 @@ class QualityPresetTest extends TestCase
 		];
 	}
 
-	public function testGetQualityPresetIsCaseAndWhitespaceInsensitive(): void
+	public function test_get_quality_preset_is_case_and_whitespace_insensitive(): void
 	{
 		$expected = PHPThumb::getQualityPreset('medium');
 
@@ -95,13 +101,13 @@ class QualityPresetTest extends TestCase
 		self::assertSame($expected, PHPThumb::getQualityPreset('  medium  '));
 	}
 
-	public function testGetQualityPresetRejectsUnknownPreset(): void
+	public function test_get_quality_preset_rejects_unknown_preset(): void
 	{
 		$this->expectException(InvalidArgumentException::class);
 		PHPThumb::getQualityPreset('ultra');
 	}
 
-	public function testUnknownPresetMessageListsTheKnownPresets(): void
+	public function test_unknown_preset_message_lists_the_known_presets(): void
 	{
 		$this->expectExceptionMessage('Unknown quality preset');
 		PHPThumb::getQualityPreset('ultra');

@@ -21,19 +21,25 @@ class GDOperationsTest extends TestCase
 
 	// ---------------- resize() ----------------
 
-	#[DataProvider('resizeProvider')]
-	public function testResize(int $maxWidth, int $maxHeight, array $expected): void
+	/**
+	 * @param array{width: int, height: int} $expected
+	 */
+	#[DataProvider('resize_provider')]
+	public function test_resize(int $max_width, int $max_height, array $expected): void
 	{
-		$result = $this->thumb->resize($maxWidth, $maxHeight);
+		$result = $this->thumb->resize($max_width, $max_height);
 
-		// calcHeight() uses ceil() (a float in PHP 8.0+), so a delta of 1
+		// calc_height() uses ceil() (a float in PHP 8.0+), so a delta of 1
 		// absorbs the float/int difference without weakening the assertion.
 		self::assertEqualsWithDelta($expected['width'],  $this->thumb->getCurrentDimensions()['width'],  1);
 		self::assertEqualsWithDelta($expected['height'], $this->thumb->getCurrentDimensions()['height'], 1);
 		self::assertInstanceOf(GD::class, $result);
 	}
 
-	public static function resizeProvider(): array
+	/**
+	 * @return array<string, array{0: int, 1: int, 2: array{width: int, height: int}}>
+	 */
+	public static function resize_provider(): array
 	{
 		return [
 			'resize by width'  => [200, 0, ['width' => 200, 'height' => 150]],
@@ -43,7 +49,7 @@ class GDOperationsTest extends TestCase
 		];
 	}
 
-	public function testResizeDoesNotUpscaleByDefault(): void
+	public function test_resize_does_not_upscale_by_default(): void
 	{
 		$this->thumb->resize(600, 600);
 
@@ -51,7 +57,7 @@ class GDOperationsTest extends TestCase
 		self::assertEqualsWithDelta(375, $this->thumb->getCurrentDimensions()['height'], 1);
 	}
 
-	public function testResizeUpOptionAllowsUpscaling(): void
+	public function test_resize_up_option_allows_upscaling(): void
 	{
 		$this->thumb->setOptions(['resizeUp' => true]);
 		$this->thumb->resize(600, 600);
@@ -62,8 +68,11 @@ class GDOperationsTest extends TestCase
 
 	// ---------------- adaptiveResize() ----------------
 
-	#[DataProvider('adaptiveResizeProvider')]
-	public function testAdaptiveResize(int $width, int $height, array $expected): void
+	/**
+	 * @param array{width: int, height: int} $expected
+	 */
+	#[DataProvider('adaptive_resize_provider')]
+	public function test_adaptive_resize(int $width, int $height, array $expected): void
 	{
 		$this->thumb->adaptiveResize($width, $height);
 
@@ -71,7 +80,10 @@ class GDOperationsTest extends TestCase
 		self::assertEqualsWithDelta($expected['height'], $this->thumb->getCurrentDimensions()['height'], 1);
 	}
 
-	public static function adaptiveResizeProvider(): array
+	/**
+	 * @return array<string, array{0: int, 1: int, 2: array{width: int, height: int}}>
+	 */
+	public static function adaptive_resize_provider(): array
 	{
 		return [
 			'square resize'	=> [200, 200, ['width' => 200, 'height' => 200]],
@@ -82,7 +94,7 @@ class GDOperationsTest extends TestCase
 		];
 	}
 
-	public function testAdaptiveResizeRejectsZeroArguments(): void
+	public function test_adaptive_resize_rejects_zero_arguments(): void
 	{
 		$this->expectException(InvalidArgumentException::class);
 		$this->thumb->adaptiveResize(0, 0);
@@ -90,7 +102,7 @@ class GDOperationsTest extends TestCase
 
 	// ---------------- adaptiveResize(): zero axes ----------------
 
-	public function testAdaptiveResizeDerivesAZeroHeightFromTheAspectRatio(): void
+	public function test_adaptive_resize_derives_a_zero_height_from_the_aspect_ratio(): void
 	{
 		// A height of 0 means "derive it" — the same convention the
 		// Imagick backend uses.
@@ -100,7 +112,7 @@ class GDOperationsTest extends TestCase
 		self::assertSame(150, $this->thumb->getCurrentDimensions()['height']);
 	}
 
-	public function testAdaptiveResizeWithAZeroHeightProducesAnImageOfTheRequestedSize(): void
+	public function test_adaptive_resize_with_a_zero_height_produces_an_image_of_the_requested_size(): void
 	{
 		$this->thumb->adaptiveResize(200, 0);
 
@@ -108,7 +120,7 @@ class GDOperationsTest extends TestCase
 		self::assertSame(150, imagesy($this->thumb->getOldImage()));
 	}
 
-	public function testAdaptiveResizeDerivesAZeroWidthFromTheAspectRatio(): void
+	public function test_adaptive_resize_derives_a_zero_width_from_the_aspect_ratio(): void
 	{
 		$this->thumb->adaptiveResize(0, 200);
 
@@ -118,7 +130,7 @@ class GDOperationsTest extends TestCase
 
 	// ---------------- adaptiveResizePercent(): zero axes ----------------
 
-	public function testAdaptiveResizePercentDerivesAZeroHeightFromTheAspectRatio(): void
+	public function test_adaptive_resize_percent_derives_a_zero_height_from_the_aspect_ratio(): void
 	{
 		// Previously this reached imagecreatetruecolor() with a zero
 		// height, which GD rejects outright.
@@ -128,7 +140,7 @@ class GDOperationsTest extends TestCase
 		self::assertSame(150, $this->thumb->getCurrentDimensions()['height']);
 	}
 
-	public function testAdaptiveResizePercentWithAZeroHeightProducesAnImageOfTheRequestedSize(): void
+	public function test_adaptive_resize_percent_with_a_zero_height_produces_an_image_of_the_requested_size(): void
 	{
 		$this->thumb->adaptiveResizePercent(200, 0, 25);
 
@@ -138,7 +150,7 @@ class GDOperationsTest extends TestCase
 
 	// ---------------- adaptiveResizeQuadrant(): zero axes ----------------
 
-	public function testAdaptiveResizeQuadrantDerivesAZeroHeightFromTheAspectRatio(): void
+	public function test_adaptive_resize_quadrant_derives_a_zero_height_from_the_aspect_ratio(): void
 	{
 		$this->thumb->adaptiveResizeQuadrant(200, 0, 'C');
 
@@ -146,7 +158,7 @@ class GDOperationsTest extends TestCase
 		self::assertSame(150, $this->thumb->getCurrentDimensions()['height']);
 	}
 
-	public function testAdaptiveResizeQuadrantWithAZeroHeightProducesAnImageOfTheRequestedSize(): void
+	public function test_adaptive_resize_quadrant_with_a_zero_height_produces_an_image_of_the_requested_size(): void
 	{
 		$this->thumb->adaptiveResizeQuadrant(200, 0, 'C');
 
@@ -156,7 +168,7 @@ class GDOperationsTest extends TestCase
 
 	// ---------------- adaptiveResizePercent() ----------------
 
-	public function testAdaptiveResizePercent(): void
+	public function test_adaptive_resize_percent(): void
 	{
 		$this->thumb->adaptiveResizePercent(200, 200, 25);
 
@@ -164,7 +176,7 @@ class GDOperationsTest extends TestCase
 		self::assertSame(200, $this->thumb->getCurrentDimensions()['height']);
 	}
 
-	public function testAdaptiveResizePercentRejectsZeroWidth(): void
+	public function test_adaptive_resize_percent_rejects_zero_width(): void
 	{
 		$this->expectException(InvalidArgumentException::class);
 		$this->thumb->adaptiveResizePercent(0, 200, 25);
@@ -172,8 +184,11 @@ class GDOperationsTest extends TestCase
 
 	// ---------------- adaptiveResizeQuadrant() ----------------
 
-	#[DataProvider('adaptiveResizeQuadrantProvider')]
-	public function testAdaptiveResizeQuadrant(int $width, int $height, string $quadrant, array $expected): void
+	/**
+	 * @param array{width: int, height: int} $expected
+	 */
+	#[DataProvider('adaptive_resize_quadrant_provider')]
+	public function test_adaptive_resize_quadrant(int $width, int $height, string $quadrant, array $expected): void
 	{
 		$this->thumb->adaptiveResizeQuadrant($width, $height, $quadrant);
 
@@ -181,7 +196,10 @@ class GDOperationsTest extends TestCase
 		self::assertEqualsWithDelta($expected['height'], $this->thumb->getCurrentDimensions()['height'], 1);
 	}
 
-	public static function adaptiveResizeQuadrantProvider(): array
+	/**
+	 * @return array<string, array{0: int, 1: int, 2: string, 3: array{width: int, height: int}}>
+	 */
+	public static function adaptive_resize_quadrant_provider(): array
 	{
 		return [
 			'center quadrant' => [200, 200, 'C', ['width' => 200, 'height' => 200]],
@@ -192,7 +210,7 @@ class GDOperationsTest extends TestCase
 		];
 	}
 
-	public function testAdaptiveResizeQuadrantRejectsZeroWidth(): void
+	public function test_adaptive_resize_quadrant_rejects_zero_width(): void
 	{
 		$this->expectException(InvalidArgumentException::class);
 		$this->thumb->adaptiveResizeQuadrant(0, 200, 'C');
@@ -200,19 +218,19 @@ class GDOperationsTest extends TestCase
 
 	// ---------------- resizePercent() ----------------
 
-	public function testResizePercent(): void
+	public function test_resize_percent(): void
 	{
 		$this->thumb->resizePercent(50);
 
-		// calcPercent() uses ceil() (375 * 0.5 = 187.5 → 188) but the
-		// final calcImageSize() pass floors the height to 187.
+		// calc_percent() uses ceil() (375 * 0.5 = 187.5 → 188) but the
+		// final calc_image_size() pass floors the height to 187.
 		self::assertEqualsWithDelta(250, $this->thumb->getCurrentDimensions()['width'], 1);
 		self::assertEqualsWithDelta(188, $this->thumb->getCurrentDimensions()['height'], 1);
 	}
 
 	// ---------------- crop() ----------------
 
-	public function testCrop(): void
+	public function test_crop(): void
 	{
 		$this->thumb->crop(100, 50, 200, 150);
 
@@ -220,7 +238,7 @@ class GDOperationsTest extends TestCase
 		self::assertSame(150, $this->thumb->getCurrentDimensions()['height']);
 	}
 
-	public function testCropFromCenter(): void
+	public function test_crop_from_center(): void
 	{
 		$this->thumb->cropFromCenter(200);
 
@@ -228,7 +246,7 @@ class GDOperationsTest extends TestCase
 		self::assertSame(200, $this->thumb->getCurrentDimensions()['height']);
 	}
 
-	public function testCropFromCenterWithHeight(): void
+	public function test_crop_from_center_with_height(): void
 	{
 		$this->thumb->cropFromCenter(200, 100);
 
@@ -236,7 +254,7 @@ class GDOperationsTest extends TestCase
 		self::assertSame(100, $this->thumb->getCurrentDimensions()['height']);
 	}
 
-	public function testCropIsClampedToTheImageBounds(): void
+	public function test_crop_is_clamped_to_the_image_bounds(): void
 	{
 		// A crop wider/taller than the source must be clamped, not fatal.
 		$this->thumb->crop(0, 0, 900, 900);
@@ -247,7 +265,7 @@ class GDOperationsTest extends TestCase
 
 	// ---------------- rotation ----------------
 
-	public function testRotateImageCW(): void
+	public function test_rotate_image_cw(): void
 	{
 		$this->thumb->rotateImage('CW');
 
@@ -255,7 +273,7 @@ class GDOperationsTest extends TestCase
 		self::assertSame(500, $this->thumb->getCurrentDimensions()['height']);
 	}
 
-	public function testRotateImageCCW(): void
+	public function test_rotate_image_ccw(): void
 	{
 		$this->thumb->rotateImage('CCW');
 
@@ -263,7 +281,7 @@ class GDOperationsTest extends TestCase
 		self::assertSame(500, $this->thumb->getCurrentDimensions()['height']);
 	}
 
-	public function testRotateImageNDegrees(): void
+	public function test_rotate_image_n_degrees(): void
 	{
 		$this->thumb->rotateImageNDegrees(180);
 
@@ -273,7 +291,7 @@ class GDOperationsTest extends TestCase
 
 	// ---------------- pad() ----------------
 
-	public function testPad(): void
+	public function test_pad(): void
 	{
 		$this->thumb->pad(600, 500);
 
@@ -281,7 +299,7 @@ class GDOperationsTest extends TestCase
 		self::assertSame(500, $this->thumb->getCurrentDimensions()['height']);
 	}
 
-	public function testPadNoResizeIsANoOp(): void
+	public function test_pad_no_resize_is_a_no_op(): void
 	{
 		$result = $this->thumb->pad(500, 375);
 
@@ -290,7 +308,7 @@ class GDOperationsTest extends TestCase
 		self::assertInstanceOf(GD::class, $result);
 	}
 
-	public function testPadFillsTheRemainderWithTheGivenColour(): void
+	public function test_pad_fills_the_remainder_with_the_given_colour(): void
 	{
 		$this->thumb->pad(600, 500, [0, 0, 255]);
 
@@ -301,7 +319,7 @@ class GDOperationsTest extends TestCase
 		self::assertSame(255, $rgb & 0xFF,		'B');
 	}
 
-	public function testPadCentresTheOriginalImage(): void
+	public function test_pad_centres_the_original_image(): void
 	{
 		$before = imagecolorat($this->thumb->getOldImage(), 250, 187);
 
@@ -317,7 +335,7 @@ class GDOperationsTest extends TestCase
 
 	// ---------------- chaining ----------------
 
-	public function testOperationsAreChainable(): void
+	public function test_operations_are_chainable(): void
 	{
 		$result = $this->thumb
 			->resize(200, 0)

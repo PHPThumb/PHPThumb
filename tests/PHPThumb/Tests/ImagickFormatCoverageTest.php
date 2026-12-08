@@ -22,7 +22,7 @@ class ImagickFormatCoverageTest extends TestCase
 	 *
 	 * @var string[]
 	 */
-	private array $tempFiles = [];
+	private array $temp_files = [];
 
 	protected function setUp(): void
 	{
@@ -34,7 +34,7 @@ class ImagickFormatCoverageTest extends TestCase
 
 	protected function tearDown(): void
 	{
-		foreach ($this->tempFiles as $file)
+		foreach ($this->temp_files as $file)
 		{
 			if (is_file($file))
 			{
@@ -42,10 +42,10 @@ class ImagickFormatCoverageTest extends TestCase
 			}
 		}
 
-		$this->tempFiles = [];
+		$this->temp_files = [];
 	}
 
-	public function testBmp()
+	public function test_bmp(): void
 	{
 		$path = __DIR__ . '/../../resources/test.bmp';
 
@@ -58,7 +58,7 @@ class ImagickFormatCoverageTest extends TestCase
 		self::assertSame('BMP', $thumb->getFormat());
 	}
 
-	public function testHeic()
+	public function test_heic(): void
 	{
 		$path = __DIR__ . '/../../resources/test.heic';
 
@@ -71,7 +71,7 @@ class ImagickFormatCoverageTest extends TestCase
 		self::assertSame('HEIC', $thumb->getFormat());
 	}
 
-	public function testTiff()
+	public function test_tiff(): void
 	{
 		$path = __DIR__ . '/../../resources/test.tiff';
 
@@ -90,9 +90,9 @@ class ImagickFormatCoverageTest extends TestCase
 	 * A JPEG XL file must be detected and reported as the canonical 'JXL'
 	 * format (not as the raw delegate alias 'JPEGXL').
 	 */
-	public function testJxl()
+	public function test_jxl(): void
 	{
-		$path = $this->resolveJxlFixture();
+		$path = $this->resolve_jxl_fixture();
 
 		if ($path === null)
 		{
@@ -113,24 +113,24 @@ class ImagickFormatCoverageTest extends TestCase
 	 * Saving through the PHPThumb API must produce a real JPEG XL file that
 	 * can be read back with the same geometry.
 	 */
-	public function testJxlSaveRoundTrip()
+	public function test_jxl_save_round_trip(): void
 	{
-		if ($this->generateJxlFixture() === null)
+		if ($this->generate_jxl_fixture() === null)
 		{
 			$this->markTestSkipped(
 				'JPEG XL encoding is not supported by this ImageMagick build'
 				);
 		}
 
-		$tempFile = $this->tempPath('roundtrip');
+		$temp_file = $this->temp_path('roundtrip');
 
 		$thumb = new Imagick(__DIR__ . '/../../resources/test.jpg');
-		$thumb->save($tempFile, 'JXL');
+		$thumb->save($temp_file, 'JXL');
 
-		self::assertFileExists($tempFile);
-		self::assertGreaterThan(0, filesize($tempFile));
+		self::assertFileExists($temp_file);
+		self::assertGreaterThan(0, filesize($temp_file));
 
-		$reloaded = new Imagick($tempFile);
+		$reloaded = new Imagick($temp_file);
 
 		self::assertSame('JXL', $reloaded->getFormat());
 		self::assertSame(500, $reloaded->getCurrentDimensions()['width']);
@@ -141,24 +141,24 @@ class ImagickFormatCoverageTest extends TestCase
 	 * The 'jxlQuality' option must be applied when writing JPEG XL, and the
 	 * result must still be a decodable JXL file.
 	 */
-	public function testJxlQualityOptionIsAppliedWhenSavingJxl()
+	public function test_jxl_quality_option_is_applied_when_saving_jxl(): void
 	{
-		if ($this->generateJxlFixture() === null)
+		if ($this->generate_jxl_fixture() === null)
 		{
 			$this->markTestSkipped(
 				'JPEG XL encoding is not supported by this ImageMagick build'
 				);
 		}
 
-		$tempFile = $this->tempPath('quality');
+		$temp_file = $this->temp_path('quality');
 
 		$thumb = new Imagick(__DIR__ . '/../../resources/test.jpg');
 		$thumb->setOptions(['jxlQuality' => 30]);
-		$thumb->save($tempFile, 'JXL');
+		$thumb->save($temp_file, 'JXL');
 
-		self::assertFileExists($tempFile);
+		self::assertFileExists($temp_file);
 
-		$reloaded = new Imagick($tempFile);
+		$reloaded = new Imagick($temp_file);
 
 		self::assertSame('JXL', $reloaded->getFormat());
 		self::assertSame(500, $reloaded->getCurrentDimensions()['width']);
@@ -169,7 +169,7 @@ class ImagickFormatCoverageTest extends TestCase
 	 * The Imagick backend is the only one that can encode JPEG XL, so it
 	 * must expose a 'jxlQuality' option (and default it to 90).
 	 */
-	public function testJxlQualityOptionDefaultsToNinety()
+	public function test_jxl_quality_option_defaults_to_ninety(): void
 	{
 		$thumb = new Imagick(__DIR__ . '/../../resources/test.jpg');
 
@@ -181,9 +181,9 @@ class ImagickFormatCoverageTest extends TestCase
 	 * The bytes handed to the client must actually be JPEG XL — either the
 	 * naked code stream or the ISOBMFF container.
 	 */
-	public function testShowEmitsJxlBytes()
+	public function test_show_emits_jxl_bytes(): void
 	{
-		$path = $this->resolveJxlFixture();
+		$path = $this->resolve_jxl_fixture();
 
 		if ($path === null)
 		{
@@ -215,7 +215,7 @@ class ImagickFormatCoverageTest extends TestCase
 		self::assertIsString($output);
 		self::assertNotEmpty($output);
 		self::assertTrue(
-			$this->looksLikeJxl($output),
+			$this->looks_like_jxl($output),
 			'The output blob must carry a JPEG XL signature'
 			);
 	}
@@ -223,9 +223,9 @@ class ImagickFormatCoverageTest extends TestCase
 	/**
 	 * The mime type lookup must map JPEG XL to 'image/jxl'.
 	 */
-	public function testJxlMimeType()
+	public function test_jxl_mime_type(): void
 	{
-		$method = new \ReflectionMethod(Imagick::class, 'mimeTypeForFormat');
+		$method = new \ReflectionMethod(Imagick::class, 'mime_type_for_format');
 
 		self::assertSame('image/jxl', $method->invoke(null, 'JXL'));
 		self::assertSame('image/jxl', $method->invoke(null, 'jxl'));
@@ -236,16 +236,16 @@ class ImagickFormatCoverageTest extends TestCase
 	 * The delegate alias 'JPEGXL' must normalise to the canonical 'JXL',
 	 * and both spellings must be accepted as the same codec.
 	 */
-	public function testJxlFormatAliases()
+	public function test_jxl_format_aliases(): void
 	{
-		$normalize = new \ReflectionMethod(Imagick::class, 'normalizeFormatName');
+		$normalize = new \ReflectionMethod(Imagick::class, 'normalize_format_name');
 
 		self::assertSame('JXL', $normalize->invoke(null, 'JXL'));
 		self::assertSame('JXL', $normalize->invoke(null, 'jxl'));
 		self::assertSame('JXL', $normalize->invoke(null, 'JPEGXL'));
 		self::assertSame('JXL', $normalize->invoke(null, ' jxl '));
 
-		$aliases = new \ReflectionMethod(Imagick::class, 'formatAliases');
+		$aliases = new \ReflectionMethod(Imagick::class, 'format_aliases');
 
 		self::assertSame(['JXL', 'JPEGXL'], $aliases->invoke(null, 'JXL'));
 	}
@@ -259,7 +259,7 @@ class ImagickFormatCoverageTest extends TestCase
 	 * A checked-in tests/resources/test.jxl is preferred; otherwise one is
 	 * encoded on the fly from the JPEG fixture.
 	 */
-	private function resolveJxlFixture(): ?string
+	private function resolve_jxl_fixture(): ?string
 	{
 		$fixture = __DIR__ . '/../../resources/test.jxl';
 
@@ -268,16 +268,16 @@ class ImagickFormatCoverageTest extends TestCase
 			return $fixture;
 		}
 
-		return $this->generateJxlFixture();
+		return $this->generate_jxl_fixture();
 	}
 
 	/**
 	 * Encodes the JPEG fixture as JPEG XL and returns the path to the
 	 * result, or null when the build cannot encode JPEG XL.
 	 */
-	private function generateJxlFixture(): ?string
+	private function generate_jxl_fixture(): ?string
 	{
-		$path = $this->tempPath('fixture');
+		$path = $this->temp_path('fixture');
 
 		try
 		{
@@ -323,12 +323,12 @@ class ImagickFormatCoverageTest extends TestCase
 	/**
 	 * Builds a unique temporary file path and registers it for clean-up.
 	 */
-	private function tempPath(string $suffix): string
+	private function temp_path(string $suffix): string
 	{
 		$path = sys_get_temp_dir()
 		. '/phpthumb_format_coverage_' . $suffix . '_' . getmypid() . '.jxl';
 
-		$this->tempFiles[] = $path;
+		$this->temp_files[] = $path;
 
 		return $path;
 	}
@@ -337,7 +337,7 @@ class ImagickFormatCoverageTest extends TestCase
 	 * True when the blob carries a JPEG XL signature — either the naked
 	 * code stream (FF 0A) or the ISOBMFF container.
 	 */
-	private function looksLikeJxl(string $blob): bool
+	private function looks_like_jxl(string $blob): bool
 	{
 		if (str_starts_with($blob, "\xFF\x0A"))
 		{

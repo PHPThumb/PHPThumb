@@ -66,7 +66,8 @@ class Reflection implements PluginInterface
 		int $white = 80,
 		bool $border = false,
 		string $border_color = '#FFFFFF'
-		) {
+		)
+		{
 			$this->percent      = $percent;
 			$this->reflection   = $reflection;
 			$this->white        = $white;
@@ -79,20 +80,27 @@ class Reflection implements PluginInterface
 	 */
 	public function execute(PHPThumb $phpthumb): PHPThumb
 	{
-		if ($phpthumb instanceof Imagick) {
-			return $this->executeImagick($phpthumb);
+		if ($phpthumb instanceof Imagick)
+		{
+			return $this->execute_imagick($phpthumb);
 		}
 
-		return $this->executeGD($phpthumb);
+		if ($phpthumb instanceof GD)
+		{
+			return $this->execute_gd($phpthumb);
+		}
+
+		throw new InvalidArgumentException(
+			'The Reflection plugin supports the GD and Imagick backends only.'
+			);
 	}
 
 	/**
 	 * Execute reflection for GD-based PHPThumb
 	 */
-	protected function executeGD(PHPThumb $phpthumb): PHPThumb
+	protected function execute_gd(GD $phpthumb): PHPThumb
 	{
 		$current_dimensions = $phpthumb->getCurrentDimensions();
-		$options             = $phpthumb->getOptions();
 
 		$width              = $current_dimensions['width'];
 		$height             = $current_dimensions['height'];
@@ -100,10 +108,16 @@ class Reflection implements PluginInterface
 		$new_height         = $height + $reflection_height;
 		$reflected_part     = $height * ($this->percent / 100);
 
+		if ($width < 1 || $new_height < 1)
+		{
+			throw new RuntimeException('The image is too small to reflect');
+		}
+
 		// Create the reflection image
 		$working_image = imagecreatetruecolor($width, $new_height);
 
-		if ($working_image === false) {
+		if ($working_image === false)
+		{
 			throw new RuntimeException('Failed to create reflection image');
 		}
 
@@ -117,7 +131,8 @@ class Reflection implements PluginInterface
 			0
 			);
 
-		if ($color_to_paint === false) {
+		if ($color_to_paint === false)
+		{
 			throw new RuntimeException('Failed to allocate color for reflection');
 		}
 
@@ -148,7 +163,7 @@ class Reflection implements PluginInterface
 			);
 
 		// Flip the reflection vertically
-		$this->imageFlipVertical($working_image);
+		$this->image_flip_vertical($working_image);
 
 		// Copy the original image on top
 		imagecopy(
@@ -165,9 +180,10 @@ class Reflection implements PluginInterface
 		imagealphablending($working_image, true);
 
 		// Apply gradient fade to reflection
-		for ($i = 0; $i < $reflection_height; $i++) {
+		for ($i = 0; $i < $reflection_height; $i++)
+		{
 			$alpha = ($i / $reflection_height) * $this->white;
-			$alpha = intval($alpha);
+			$alpha = max(0, min(127, intval($alpha)));
 
 			$color_to_paint = imagecolorallocatealpha(
 				$working_image,
@@ -176,6 +192,11 @@ class Reflection implements PluginInterface
 				255,
 				$alpha
 				);
+
+			if ($color_to_paint === false)
+			{
+				throw new RuntimeException('Failed to allocate color for reflection');
+			}
 
 			imagefilledrectangle(
 				$working_image,
@@ -188,14 +209,28 @@ class Reflection implements PluginInterface
 		}
 
 		// Add border if requested
-		if ($this->border) {
+		if ($this->border)
+		{
 			$rgb = $this->hex2rgb($this->border_color, false);
+
+			if (!is_array($rgb))
+			{
+				throw new InvalidArgumentException(
+					'Could not convert the border color: ' . $this->border_color
+					);
+			}
+
 			$border_color = imagecolorallocate(
 				$working_image,
 				$rgb[0],
 				$rgb[1],
 				$rgb[2]
 				);
+
+			if ($border_color === false)
+			{
+				throw new RuntimeException('Failed to allocate color for the border');
+			}
 
 			// Top border
 			imageline($working_image, 0, 0, $width, 0, $border_color);
@@ -208,14 +243,21 @@ class Reflection implements PluginInterface
 		}
 
 		// Preserve alpha for PNG images
-		if ($phpthumb->getFormat() === 'PNG') {
+		if ($phpthumb->getFormat() === 'PNG')
+		{
+			$mask = $phpthumb->option_rgb('alphaMaskColor', [255, 255, 255]);
 			$color_transparent = imagecolorallocatealpha(
 				$working_image,
-				$options['alphaMaskColor'][0],
-				$options['alphaMaskColor'][1],
-				$options['alphaMaskColor'][2],
+				$mask[0],
+				$mask[1],
+				$mask[2],
 				0
 				);
+
+			if ($color_transparent === false)
+			{
+				throw new RuntimeException('Failed to allocate color for the alpha mask');
+			}
 
 			imagefill($working_image, 0, 0, $color_transparent);
 			imagesavealpha($working_image, true);
@@ -234,15 +276,14 @@ class Reflection implements PluginInterface
 	/**
 	 * Execute reflection for Imagick-based PHPThumb
 	 *
-	 * Imagick equivalent of executeGD(). Matches the GD visual: opaque white
+	 * Imagick equivalent of execute_gd(). Matches the GD visual: opaque white
 	 * canvas, mirrored slice composited underneath the original, then a
 	 * solid-white gradient with rising alpha painted over the reflection area
 	 * (so the bottom of the reflection fades to pure white).
 	 */
-	protected function executeImagick(Imagick $phpthumb): PHPThumb
+	protected function execute_imagick(Imagick $phpthumb): PHPThumb
 	{
 		$current_dimensions = $phpthumb->getCurrentDimensions();
-		$options             = $phpthumb->getOptions();
 
 		$width              = $current_dimensions['width'];
 		$height             = $current_dimensions['height'];
@@ -255,10 +296,6 @@ class Reflection implements PluginInterface
 
 		$base_image = $phpthumb->getOldImage();
 
-		if ($base_image === null) {
-			throw new RuntimeException('Base image is not initialized');
-		}
-
 		// ----- Build the reflection slice -----
 
 		$slice = clone $base_image;
@@ -270,7 +307,8 @@ class Reflection implements PluginInterface
 			);
 
 		// Resize the slice to match the requested reflection height.
-		if ($reflection_height !== $slice_height) {
+		if ($reflection_height !== $slice_height)
+		{
 			$slice->thumbnailImage($width, $reflection_height, false);
 		}
 
@@ -291,7 +329,7 @@ class Reflection implements PluginInterface
 			$new_height,
 			new \ImagickPixel('white')
 			);
-		$this->activateAlphaChannel($canvas);
+		$this->activate_alpha_channel($canvas);
 		$canvas->setImageFormat($base_image->getImageFormat());
 
 		// Original on top.
@@ -317,14 +355,15 @@ class Reflection implements PluginInterface
 		// slice it produces the same effect as GD's per-row
 		// imagefilledrectangle() loop.
 
-		if ($this->white > 0) {
+		if ($this->white > 0)
+		{
 			$gradient = new \Imagick();
 			$gradient->newImage(
 				$width,
 				$reflection_height,
 				new \ImagickPixel('white')
 				);
-			$this->activateAlphaChannel($gradient);
+			$this->activate_alpha_channel($gradient);
 			$gradient->evaluateImage(
 				\Imagick::EVALUATE_MULTIPLY,
 				$this->white / 100,
@@ -347,7 +386,8 @@ class Reflection implements PluginInterface
 		$slice->destroy();
 
 		// ----- Optional separator border -----
-		if ($this->border) {
+		if ($this->border)
+		{
 			$draw = new \ImagickDraw();
 			$draw->setStrokeColor(new \ImagickPixel($this->border_color));
 			$draw->setStrokeWidth(1);
@@ -377,11 +417,14 @@ class Reflection implements PluginInterface
 	/**
 	 * Flips the image vertically using imageflip (efficient GD function)
 	 */
-	protected function imageFlipVertical($image): void
+	protected function image_flip_vertical(\GdImage $image): void
 	{
-		if (function_exists('imageflip')) {
+		if (function_exists('imageflip'))
+		{
 			imageflip($image, IMG_FLIP_VERTICAL);
-		} else {
+		}
+		else
+		{
 			// Fallback for older GD versions using efficient row copying
 			$x_i = imagesx($image);
 			$y_i = imagesy($image);
@@ -389,13 +432,16 @@ class Reflection implements PluginInterface
 			// Create temp image for flipping
 			$tmp = imagecreatetruecolor($x_i, $y_i);
 
-			if ($tmp !== false) {
-				for ($y = 0; $y < $y_i; $y++) {
+			if ($tmp !== false)
+			{
+				for ($y = 0; $y < $y_i; $y++)
+				{
 					imagecopy($tmp, $image, 0, $y, 0, $y_i - $y - 1, $x_i, 1);
 				}
 
 				// Copy back
-				for ($y = 0; $y < $y_i; $y++) {
+				for ($y = 0; $y < $y_i; $y++)
+				{
 					imagecopy($image, $tmp, 0, $y_i - $y - 1, 0, $y, $x_i, 1);
 				}
 			}
@@ -407,7 +453,7 @@ class Reflection implements PluginInterface
 	 *
 	 * @param string $hex Color in hex format (#FFFFFF or FFFFFF)
 	 * @param bool $as_string Return as "R G B" string instead of array
-	 * @return array|string RGB values
+	 * @return array{0: int<0, 255>, 1: int<0, 255>, 2: int<0, 255>}|string RGB values
 	 */
 	protected function hex2rgb(string $hex, bool $as_string = false): array|string
 	{
@@ -415,19 +461,21 @@ class Reflection implements PluginInterface
 		$hex = ltrim($hex, '#');
 
 		// Handle &H prefix (VB-style)
-		if (str_starts_with($hex, '&H')) {
+		if (str_starts_with($hex, '&H'))
+		{
 			$hex = substr($hex, 2);
 		}
 
 		// Ensure we have 6 characters
-		if (strlen($hex) === 3) {
+		if (strlen($hex) === 3)
+		{
 			$hex = $hex[0] . $hex[0] . $hex[1] . $hex[1] . $hex[2] . $hex[2];
 		}
 
 		$rgb = [
-			hexdec(substr($hex, 0, 2)),
-			hexdec(substr($hex, 2, 2)),
-			hexdec(substr($hex, 4, 2)),
+			max(0, min(255, (int) hexdec(substr($hex, 0, 2)))),
+			max(0, min(255, (int) hexdec(substr($hex, 2, 2)))),
+			max(0, min(255, (int) hexdec(substr($hex, 4, 2)))),
 		];
 
 		return $as_string ? implode(' ', $rgb) : $rgb;
@@ -441,17 +489,16 @@ class Reflection implements PluginInterface
 	 * exist in ext-imagick 3.4.x. The modern API is preferred, with the
 	 * legacy one as a fallback.
 	 */
-	protected function activateAlphaChannel(\Imagick $image): void
+	protected function activate_alpha_channel(\Imagick $image): void
 	{
-		if (method_exists($image, 'setImageAlphaChannel') && defined('Imagick::ALPHACHANNEL_ACTIVATE')) {
+		if (defined('Imagick::ALPHACHANNEL_ACTIVATE'))
+		{
 			$image->setImageAlphaChannel(\Imagick::ALPHACHANNEL_ACTIVATE);
 
 			return;
 		}
 
-		if (method_exists($image, 'setImageMatte')) {
-			$image->setImageMatte(true);
-		}
+		$image->setImageMatte(true);
 	}
 
 }

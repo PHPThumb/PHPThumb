@@ -8,36 +8,44 @@ use PHPUnit\Framework\TestCase;
 
 class GDPluginTest extends TestCase
 {
-	public function testPluginsAreProcessedOnShow(): void
+	public function test_plugins_are_processed_on_show(): void
 	{
-		$mockPlugin = new class implements PluginInterface {
-			public static bool $wasCalled = false;
+		$mock_plugin = new class implements PluginInterface
+		{
+			public static bool $was_called = false;
 
 			public function execute(PHPThumb $phpthumb): PHPThumb
 			{
-				self::$wasCalled = true;
+				self::$was_called = true;
 				return $phpthumb;
 			}
 		};
 
-		$thumb = new GD(__DIR__ . '/../../resources/test.jpg', [], [$mockPlugin]);
+		$thumb = new GD(__DIR__ . '/../../resources/test.jpg', [], [$mock_plugin]);
 
 		ob_start();
 		$thumb->show(true);
 		$output = ob_get_clean();
 
-		self::assertTrue($mockPlugin::$wasCalled);
+		self::assertTrue($mock_plugin::$was_called);
 		self::assertNotEmpty($output);
 	}
 
-	public function testMultiplePluginsAreExecutedInOrder(): void
+	public function test_multiple_plugins_are_executed_in_order(): void
 	{
-		$callOrder = [];
+		/** @var list<int> $call_order */
+		$call_order = [];
 
-		$plugin1 = new class($callOrder, 1) implements PluginInterface {
+		$plugin1 = new class($call_order, 1) implements PluginInterface
+		{
+			/** @var list<int> */
 			private array $order;
+
 			private int $number;
 
+			/**
+			 * @param list<int> $order
+			 */
 			public function __construct(array &$order, int $number)
 			{
 				$this->order = &$order;
@@ -51,10 +59,16 @@ class GDPluginTest extends TestCase
 			}
 		};
 
-		$plugin2 = new class($callOrder, 2) implements PluginInterface {
+		$plugin2 = new class($call_order, 2) implements PluginInterface
+		{
+			/** @var list<int> */
 			private array $order;
+
 			private int $number;
 
+			/**
+			 * @param list<int> $order
+			 */
 			public function __construct(array &$order, int $number)
 			{
 				$this->order = &$order;
@@ -78,15 +92,20 @@ class GDPluginTest extends TestCase
 		$thumb->show(true);
 		ob_end_clean();
 
-		self::assertSame([1, 2], $callOrder);
+		self::assertSame([1, 2], $call_order);
 	}
 
-	public function testPluginCanModifyTheImage(): void
+	public function test_plugin_can_modify_the_image(): void
 	{
-		$plugin = new class implements PluginInterface {
+		$plugin = new class implements PluginInterface
+		{
 			public function execute(PHPThumb $phpthumb): PHPThumb
 			{
-				$phpthumb->adaptiveResize(50, 50);
+				if ($phpthumb instanceof GD)
+				{
+					$phpthumb->adaptiveResize(50, 50);
+				}
+
 				return $phpthumb;
 			}
 		};
@@ -101,44 +120,54 @@ class GDPluginTest extends TestCase
 		self::assertSame(50, $thumb->getCurrentDimensions()['height']);
 	}
 
-	public function testPluginsAreExecutedWhenSaving(): void
+	public function test_plugins_are_executed_when_saving(): void
 	{
-		$plugin = new class implements PluginInterface {
+		$plugin = new class implements PluginInterface
+		{
 			public function execute(PHPThumb $phpthumb): PHPThumb
 			{
-				$phpthumb->adaptiveResize(50, 50);
+				if ($phpthumb instanceof GD)
+				{
+					$phpthumb->adaptiveResize(50, 50);
+				}
+
 				return $phpthumb;
 			}
 		};
 
-		$tempFile = __DIR__ . '/../../resources/gd_plugin_save.png';
+		$temp_file = __DIR__ . '/../../resources/gd_plugin_save.png';
 
-		try {
+		try
+		{
 			$thumb = new GD(
 				__DIR__ . '/../../resources/test.jpg',
 				[],
 				[$plugin]
 				);
 
-			$thumb->save($tempFile, 'PNG');
+			$thumb->save($temp_file, 'PNG');
 
-			self::assertFileExists($tempFile);
+			self::assertFileExists($temp_file);
 
-			$reloaded = new GD($tempFile);
+			$reloaded = new GD($temp_file);
 			self::assertSame(50, $reloaded->getCurrentDimensions()['width']);
 			self::assertSame(50, $reloaded->getCurrentDimensions()['height']);
-		} finally {
-			if (is_file($tempFile)) {
-				unlink($tempFile);
+		}
+		finally
+		{
+			if (is_file($temp_file))
+			{
+				unlink($temp_file);
 			}
 		}
 	}
 
-	public function testPluginsAreExecutedOnlyOnceAcrossShowAndSave(): void
+	public function test_plugins_are_executed_only_once_across_show_and_save(): void
 	{
 		$calls = 0;
 
-		$plugin = new class($calls) implements PluginInterface {
+		$plugin = new class($calls) implements PluginInterface
+		{
 			private int $calls;
 
 			public function __construct(int &$calls)
@@ -163,13 +192,17 @@ class GDPluginTest extends TestCase
 		$thumb->show(true);
 		ob_end_clean();
 
-		$tempFile = __DIR__ . '/../../resources/gd_plugin_show_save.png';
+		$temp_file = __DIR__ . '/../../resources/gd_plugin_show_save.png';
 
-		try {
-			$thumb->save($tempFile, 'PNG');
-		} finally {
-			if (is_file($tempFile)) {
-				unlink($tempFile);
+		try
+		{
+			$thumb->save($temp_file, 'PNG');
+		}
+		finally
+		{
+			if (is_file($temp_file))
+			{
+				unlink($temp_file);
 			}
 		}
 
