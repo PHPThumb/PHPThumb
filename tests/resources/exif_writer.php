@@ -19,7 +19,7 @@ final class ExifFixtureWriter
 	 * Builds the raw APP1 segment (marker + length + payload) that carries
 	 * the given orientation.
 	 */
-	public static function buildApp1Segment(int $orientation): string
+	public static function build_app1_segment(int $orientation): string
 	{
 		// ---- TIFF header (little-endian "II") ----
 		$tiff  = "II";
@@ -43,19 +43,22 @@ final class ExifFixtureWriter
 	 * Inserts the EXIF APP1 segment into an existing JPEG byte string,
 	 * immediately after the SOI marker.
 	 */
-	public static function inject(string $jpegBytes, int $orientation): string
+	public static function inject(string $jpeg_bytes, int $orientation): string
 	{
-		if (substr($jpegBytes, 0, 2) !== "\xFF\xD8")
+		if (substr($jpeg_bytes, 0, 2) !== "\xFF\xD8")
 		{
 			throw new InvalidArgumentException('Not a JPEG file: missing the SOI marker.');
 		}
 
-		return "\xFF\xD8" . self::buildApp1Segment($orientation) . substr($jpegBytes, 2);
+		return "\xFF\xD8" . self::build_app1_segment($orientation) . substr($jpeg_bytes, 2);
 	}
 
 	/**
 	 * Builds a 400x200 test image (red left / blue right / white top
 	 * stripe) and writes it to $path with the given EXIF orientation.
+	 *
+	 * @param int<1, max> $width
+	 * @param int<1, max> $height
 	 */
 	public static function write(string $path, int $orientation = 6, int $width = 400, int $height = 200): void
 	{
@@ -74,6 +77,11 @@ final class ExifFixtureWriter
 		$red   = imagecolorallocate($im, 220, 50, 50);
 		$blue  = imagecolorallocate($im, 50, 50, 220);
 		$white = imagecolorallocate($im, 255, 255, 255);
+
+		if ($red === false || $blue === false || $white === false)
+		{
+			throw new RuntimeException('imagecolorallocate() failed.');
+		}
 
 		imagefill($im, 0, 0, $white);
 		imagefilledrectangle($im, 0, 20, intdiv($width, 2) - 1, $height - 1, $red);
@@ -116,6 +124,13 @@ final class ExifFixtureWriter
 			return null;
 		}
 
-		return (int) $exif['Orientation'];
+		$orientation = $exif['Orientation'];
+
+		if (!is_numeric($orientation))
+		{
+			return null;
+		}
+
+		return (int) $orientation;
 	}
 }

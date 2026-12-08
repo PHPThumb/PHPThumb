@@ -1,9 +1,20 @@
 * text eol=lf
 
+# Binary fixtures must never be line-ending normalised: the byte pairs
+# 0D 0A occur by chance in these files and the normalisation would
+# silently corrupt them.
 *.jpg binary
 *.png binary
 *.gif binary
 *.ico binary
+*.webp binary
+*.avif binary
+*.jxl binary
+*.bmp binary
+*.heic binary
+*.heif binary
+*.tiff binary
+*.tif binary
 
 # Directories
 /examples export-ignore

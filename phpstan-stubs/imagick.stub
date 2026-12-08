@@ -1,0 +1,34 @@
+<?php
+
+/**
+ * PHPStan stub for ext-imagick.
+ *
+ * The bundled phpstorm-stubs still describe Imagick::convolveImage() with
+ * its pre-3.7 signature:
+ *
+ *     convolveImage(array $kernel, int $channel = Imagick::CHANNEL_ALL)
+ *
+ * ext-imagick 3.7 (the first release that supports PHP 8, and therefore the
+ * only one this library can run on) re-typed the first parameter to
+ * ImagickKernel and moved the scale/offset into ImagickKernel::scale():
+ *
+ *     convolveImage(ImagickKernel $kernel, int $channel = null)
+ *
+ * Without this stub PHPStan rejects every call that passes a kernel, even
+ * though the call is correct for every ext-imagick build that can run on
+ * PHP 8.2+.
+ */
+class Imagick
+{
+	/**
+	 * Applies a custom convolution kernel to the image.
+	 *
+	 * @param ImagickKernel $kernel The convolution kernel.
+	 * @param int|null      $channel The channels to apply the kernel to.
+	 *
+	 * @return bool
+	 *
+	 * @throws \ImagickException
+	 */
+	public function convolveImage($kernel, $channel = null) {}
+}
