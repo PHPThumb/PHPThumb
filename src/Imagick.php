@@ -329,6 +329,200 @@ class Imagick extends PHPThumb
 	}
 
 	/**
+	 * Rounds the four corners of the image.
+	 *
+	 * The corners are cut with an anti-aliased quarter-circle arc. By default
+	 * the cut-out area becomes transparent, which is what you want for PNG,
+	 * WebP and AVIF output. Pass a fill colour to paint the corners instead;
+	 * the fill is composited underneath the image, so the result stays fully
+	 * opaque. The fill mode is the one to use for JPEG output, because JPEG
+	 * has no alpha channel and would otherwise show black in the cut-out
+	 * area.
+	 *
+	 * The radius is clamped to half of the smaller image dimension, so the
+	 * four corner blocks can never overlap.
+	 *
+	 * @param int $radius Corner radius in pixels.
+	 * @param array<int|string, int|string|float>|string|null $fill Optional fill colour
+	 *                            ('#FF8800' / '#f80' / 'FF8800' or an [r, g, b] array).
+	 *                            null leaves the corners transparent.
+	 * @return $this
+	 *
+	 * @throws InvalidArgumentException For a negative radius or an invalid colour.
+	 * @throws RuntimeException If the corner pixels cannot be read or written.
+	 */
+	public function roundedCorners(int $radius, array|string|null $fill = null): Imagick
+	{
+		if ($radius < 0)
+		{
+			throw new InvalidArgumentException(
+				'roundedCorners() $radius must be non-negative, got: ' . $radius
+				);
+		}
+
+		$width  = $this->current_dimensions['width'];
+		$height = $this->current_dimensions['height'];
+
+		$radius = min($radius, intdiv(min($width, $height), 2));
+
+		if ($radius === 0)
+		{
+			return $this; // no-op
+		}
+
+		$rgb = $fill === null ? null : $this->parse_color($fill);
+
+		$image = $this->old_image;
+
+		// The image needs an alpha channel to hold the rounded corners. If it
+		// does not have one yet, an *opaque* one is added:
+		// ALPHACHANNEL_ACTIVATE would turn every pixel transparent instead.
+		if (!$image->getImageAlphaChannel())
+		{
+			$image->setImageAlphaChannel(\Imagick::ALPHACHANNEL_OPAQUE);
+		}
+
+		foreach ($this->rounded_corner_blocks($width, $height, $radius) as $block)
+		{
+			$origin_x = $block[0];
+			$origin_y = $block[1];
+			$flip_x   = $block[2];
+			$flip_y   = $block[3];
+
+			if ($rgb === null)
+			{
+				// Transparent mode: only the alpha channel is touched, so the
+				// RGB values stay exactly as they were.
+				$alpha = $this->export_pixels($image, $origin_x, $origin_y, $radius, 'A');
+
+				for ($v = 0; $v < $radius; $v++)
+				{
+					for ($u = 0; $u < $radius; $u++)
+					{
+						$local_u = $flip_x ? $radius - 1 - $u : $u;
+						$local_v = $flip_y ? $radius - 1 - $v : $v;
+
+						$coverage = $this->rounded_corner_coverage($local_u, $local_v, $radius);
+
+						if ($coverage >= 1.0)
+						{
+							continue; // fully inside the rounded shape
+						}
+
+						$index = ($v * $radius) + $u;
+
+						$alpha[$index] = (int) round($coverage * $alpha[$index]);
+					}
+				}
+
+				$this->import_pixels($image, $origin_x, $origin_y, $radius, 'A', $alpha);
+			}
+			else
+			{
+				// Fill mode: the source is composited over an opaque fill.
+				$pixels = $this->export_pixels($image, $origin_x, $origin_y, $radius, 'RGBA');
+
+				for ($v = 0; $v < $radius; $v++)
+				{
+					for ($u = 0; $u < $radius; $u++)
+					{
+						$local_u = $flip_x ? $radius - 1 - $u : $u;
+						$local_v = $flip_y ? $radius - 1 - $v : $v;
+
+						$coverage = $this->rounded_corner_coverage($local_u, $local_v, $radius);
+
+						if ($coverage >= 1.0)
+						{
+							continue; // fully inside the rounded shape
+						}
+
+						$index = (($v * $radius) + $u) * 4;
+
+						$red     = $pixels[$index];
+						$green   = $pixels[$index + 1];
+						$blue    = $pixels[$index + 2];
+						$opacity = $pixels[$index + 3] / 255;
+
+						$source_alpha = $coverage * $opacity;
+
+						$pixels[$index]     = (int) round($red   * $source_alpha + $rgb['r'] * (1 - $source_alpha));
+						$pixels[$index + 1] = (int) round($green * $source_alpha + $rgb['g'] * (1 - $source_alpha));
+						$pixels[$index + 2] = (int) round($blue  * $source_alpha + $rgb['b'] * (1 - $source_alpha));
+						$pixels[$index + 3] = 255;
+					}
+				}
+
+				$this->import_pixels($image, $origin_x, $origin_y, $radius, 'RGBA', $pixels);
+			}
+		}
+
+		return $this;
+	}
+
+	/**
+	 * Exports a rectangular block of pixels as a flat list of 8-bit values.
+	 *
+	 * The pixel data is always exchanged as 8-bit values. Imagick's 16-bit
+	 * pixel type cannot be imported reliably (ext-imagick writes zeroes
+	 * instead of the supplied values), while the 8-bit type round-trips
+	 * without altering the visible result, even for images that are stored
+	 * with a higher bit depth internally.
+	 *
+	 * @param string $map The channel map ('A', 'RGB', 'RGBA', ...).
+	 * @return array<int, int>
+	 */
+	protected function export_pixels(
+		\Imagick $image,
+		int $x,
+		int $y,
+		int $size,
+		string $map
+		): array
+	{
+		return $image->exportImagePixels(
+			$x,
+			$y,
+			$size,
+			$size,
+			$map,
+			\Imagick::PIXEL_CHAR
+			);
+	}
+
+	/**
+	 * Imports a rectangular block of 8-bit pixel values.
+	 *
+	 * @param string       $map    The channel map ('A', 'RGB', 'RGBA', ...).
+	 * @param array<int, int> $pixels The flat list of channel values.
+	 *
+	 * @throws RuntimeException If the block cannot be imported.
+	 */
+	protected function import_pixels(
+		\Imagick $image,
+		int $x,
+		int $y,
+		int $size,
+		string $map,
+		array $pixels
+		): void
+	{
+		if (!$image->importImagePixels(
+			$x,
+			$y,
+			$size,
+			$size,
+			$map,
+			\Imagick::PIXEL_CHAR,
+			$pixels
+			))
+		{
+			throw new RuntimeException(
+				'Imagick: failed to import the ' . $map . ' pixels at (' . $x . ', ' . $y . ')'
+				);
+		}
+	}
+
+	/**
 	 * Parses a color argument into an [r, g, b] array suitable for Imagick.
 	 *
 	 * @param mixed $color A hex string, or an [r, g, b[, a]] array.

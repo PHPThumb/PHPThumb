@@ -37,6 +37,7 @@
             <file>./tests/PHPThumb/Tests/GDGammaTest.php</file>
             <file>./tests/PHPThumb/Tests/GDAutoOrientTest.php</file>
             <file>./tests/PHPThumb/Tests/GDBorderTest.php</file>
+            <file>./tests/PHPThumb/Tests/GDRoundedCornersTest.php</file>
             <file>./tests/PHPThumb/Tests/GDTextTest.php</file>
             <file>./tests/PHPThumb/Tests/GDFiltersTest.php</file>
         </testsuite>
@@ -58,6 +59,7 @@
             <file>./tests/PHPThumb/Tests/ImagickGammaTest.php</file>
             <file>./tests/PHPThumb/Tests/ImagickAutoOrientTest.php</file>
             <file>./tests/PHPThumb/Tests/ImagickBorderTest.php</file>
+            <file>./tests/PHPThumb/Tests/ImagickRoundedCornersTest.php</file>
             <file>./tests/PHPThumb/Tests/ImagickTextTest.php</file>
             <file>./tests/PHPThumb/Tests/ImagickFiltersTest.php</file>
         </testsuite>

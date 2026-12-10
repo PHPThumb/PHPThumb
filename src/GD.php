@@ -315,6 +315,156 @@ class GD extends PHPThumb
 	}
 
 	/**
+	 * Rounds the four corners of the image.
+	 *
+	 * The corners are cut with an anti-aliased quarter-circle arc. By default
+	 * the cut-out area becomes transparent, which is what you want for PNG,
+	 * WebP and AVIF output. Pass a fill colour to paint the corners instead;
+	 * the fill is composited underneath the image, so the result stays fully
+	 * opaque. The fill mode is the one to use for JPEG output, because JPEG
+	 * has no alpha channel and would otherwise show the raw pixels in the
+	 * cut-out area.
+	 *
+	 * The radius is clamped to half of the smaller image dimension, so the
+	 * four corner blocks can never overlap.
+	 *
+	 * @param int $radius Corner radius in pixels.
+	 * @param array<int|string, int|string|float>|string|null $fill Optional fill colour
+	 *                            ('#FF8800' / '#f80' / 'FF8800' or an [r, g, b] array).
+	 *                            null leaves the corners transparent.
+	 * @return $this
+	 *
+	 * @throws InvalidArgumentException For a negative radius or an invalid colour.
+	 * @throws RuntimeException If the pixels cannot be read or written.
+	 */
+	public function roundedCorners(int $radius, array|string|null $fill = null): GD
+	{
+		if ($radius < 0)
+		{
+			throw new InvalidArgumentException(
+				'roundedCorners() $radius must be non-negative, got: ' . $radius
+				);
+		}
+
+		$width  = $this->current_dimensions['width'];
+		$height = $this->current_dimensions['height'];
+
+		$radius = min($radius, intdiv(min($width, $height), 2));
+
+		if ($radius === 0)
+		{
+			return $this; // no-op
+		}
+
+		$rgb = $fill === null ? null : $this->parse_color($fill);
+
+		$image = $this->old_image;
+
+		// A palette image cannot carry a per-pixel alpha channel, so it is
+		// promoted to true colour first. imagepalettetotruecolor() mutates
+		// the image in place; its boolean return value is not an image.
+		if (!imageistruecolor($image))
+		{
+			if (!imagepalettetotruecolor($image))
+			{
+				throw new RuntimeException('GD: failed to convert palette image to true colour');
+			}
+		}
+
+		// Alpha blending has to be switched off while the corner pixels are
+		// written, otherwise imagesetpixel() blends the new value with what
+		// is already there instead of storing the alpha verbatim.
+		$blending = $this->alpha_blending;
+
+		imagealphablending($image, false);
+		imagesavealpha($image, true);
+
+		foreach ($this->rounded_corner_blocks($width, $height, $radius) as $block)
+		{
+			$origin_x = $block[0];
+			$origin_y = $block[1];
+			$flip_x   = $block[2];
+			$flip_y   = $block[3];
+
+			for ($v = 0; $v < $radius; $v++)
+			{
+				for ($u = 0; $u < $radius; $u++)
+				{
+					$local_u = $flip_x ? $radius - 1 - $u : $u;
+					$local_v = $flip_y ? $radius - 1 - $v : $v;
+
+					$coverage = $this->rounded_corner_coverage($local_u, $local_v, $radius);
+
+					if ($coverage >= 1.0)
+					{
+						continue; // fully inside the rounded shape
+					}
+
+					$x = $origin_x + $u;
+					$y = $origin_y + $v;
+
+					$argb = imagecolorat($image, $x, $y);
+
+					if ($argb === false)
+					{
+						throw new RuntimeException(
+							'GD: failed to read the pixel at (' . $x . ', ' . $y . ')'
+							);
+					}
+
+					$red   = ($argb >> 16) & 0xFF;
+					$green = ($argb >> 8) & 0xFF;
+					$blue  = $argb & 0xFF;
+
+					// GD's alpha runs from 0 (opaque) to 127 (transparent).
+					$opacity = (127 - (($argb >> 24) & 0x7F)) / 127;
+
+					$source_alpha = $coverage * $opacity;
+
+					if ($rgb === null)
+					{
+						// Transparent mode: the source is masked by the arc.
+						$new_opacity = $source_alpha;
+						$new_red     = $red;
+						$new_green   = $green;
+						$new_blue    = $blue;
+					}
+					else
+					{
+						// Fill mode: the source is composited over an opaque fill.
+						$new_opacity = 1.0;
+						$new_red     = (int) round($red   * $source_alpha + $rgb['r'] * (1 - $source_alpha));
+						$new_green   = (int) round($green * $source_alpha + $rgb['g'] * (1 - $source_alpha));
+						$new_blue    = (int) round($blue  * $source_alpha + $rgb['b'] * (1 - $source_alpha));
+					}
+
+					$new_alpha = 127 - (int) round($new_opacity * 127);
+
+					imagesetpixel(
+						$image,
+						$x,
+						$y,
+						($new_red << 16) | ($new_green << 8) | $new_blue | ($new_alpha << 24)
+						);
+				}
+			}
+		}
+
+		// The blend mode is restored, but the "save alpha" flag stays on: the
+		// alpha channel only reaches the output file when imagesavealpha() is
+		// enabled, and the save path does not enable it on its own.
+		imagealphablending($image, $blending);
+		imagesavealpha($image, true);
+
+		$this->alpha_blending = $blending;
+		$this->save_alpha     = true;
+
+		$this->working_image = $image;
+
+		return $this;
+	}
+
+	/**
 	 * Parses a color argument into an [r, g, b] array suitable for
 	 * imagecolorallocate(). Accepts either a hex string or a 3- or 4-element
 	 * [r, g, b[, a]] array. Alpha (if provided) is clamped to [0, 127] for GD.

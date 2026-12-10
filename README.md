@@ -25,6 +25,7 @@ PHP Thumb is a simple, modern image manipulation library aimed primarily at thum
   - [Sharpen](#sharpen)
   - [Gamma Correction](#gamma-correction)
   - [Border](#border)
+  - [Rounded Corners](#rounded-corners)
   - [Text Overlay](#text-overlay)
   - [Advanced Filters](#advanced-filters)
   - [Output](#output)
@@ -50,6 +51,7 @@ PHPThumb 2.5 is a **feature expansion** release — every manipulation method st
 | `gamma()` | Lighten/darken with output gamma |
 | `sharpen()` | Unsharp-mask style sharpening |
 | `border()` | Add a solid-color frame of any thickness |
+| `roundedCorners()` | Cut the four corners with an anti-aliased arc — transparent by default, or filled with a solid colour |
 | `text()` | Render text with font (auto-resolved via fontconfig), color, size, shadow, stroke, background, multi-line alignment, and 9-grid positioning |
 | **Advanced filter wrappers** | `grayscale()`, `brightness()`, `contrast()`, `blur()`, `pixelate()`, `edgeDetect()`, `emboss()`, `smooth()` — chainable convenience wrappers around the platform-native filter call |
 | **Quality presets** | `setQualityPreset('off' \| 'max' \| 'high' \| 'medium' \| 'low')` — one call sets a perceptually comparable quality tier across JPEG, WebP, AVIF and JXL |
@@ -93,6 +95,7 @@ All new methods are available on **both** backends. See the dedicated sections b
 
 - **Text overlay / captioning** — Render text with font (auto-resolved via fontconfig on Linux/macOS), color, size, multi-line alignment (`align`), per-line spacing (`lineHeight`), shadow, stroke, and background pill
 - **Border / frame** — Solid-color border around the image
+- **Rounded corners** — Anti-aliased corner arcs, transparent by default or filled with a solid colour
 
 ### Output quality control
 
@@ -215,6 +218,7 @@ Both backends implement the same `PHPThumb\PHPThumb` abstract API. They differ i
 | Rotation | Approximate — black triangles in the corners where the canvas expands | Pixel-accurate, with an explicit fill colour |
 | Text rendering | TTF via `imagettftext()` with fontconfig auto-resolution; built-in fonts as fallback. Renders ~25–35% larger than Imagick at the same `size` on Linux. | `ImagickDraw` with TTF and built-in font support. Smaller at the same `size` than GD. |
 | PNG alpha through `border()` | Preserved | Lost — the frame is composited onto an opaque canvas |
+| Rounded-corner transparency in GIF output | Lost — GD re-quantises a true-colour image back to a palette | Preserved |
 | Plugin output | Single-pass GD ops | Compositing with full alpha support |
 | Instance type after a manipulation | `PHPThumb\GD` | `PHPThumb\Imagick` |
 
@@ -486,6 +490,31 @@ $thumb->border(2, [200, 200, 200]);  // 2px light-grey frame
 ```
 
 > **Backend difference — PNG transparency.** GD preserves the alpha channel of a PNG source, so transparent regions stay transparent inside the frame. Imagick composites onto an **opaque** canvas, so those regions take the border colour instead. Use a JPEG source if you want identical output on both backends.
+
+### Rounded Corners
+
+#### `roundedCorners(int $radius, array|string|null $fill = null): self`
+Cuts the four corners of the image with an anti-aliased quarter-circle arc of `$radius` pixels. The image dimensions are unchanged.
+
+By default the cut-out area becomes **transparent**. Pass a `$fill` colour to paint the corners instead — the fill is composited *underneath* the image, so the result stays fully opaque.
+
+`$fill` accepts:
+
+- `null` (the default) — transparent corners
+- A 3-element `[r, g, b]` array (e.g. `[255, 128, 0]`)
+- A hex string (`'#FF8800'`, `'FF8800'`, `'#f80'`, or `'f80'` — with or without leading `#`, case-insensitive, 3/6/8-digit forms supported)
+
+```php
+$thumb->roundedCorners(30);                  // transparent corners
+$thumb->roundedCorners(30, '#FFFFFF');       // opaque white corners
+$thumb->roundedCorners(30, [200, 200, 200]); // opaque light-grey corners
+```
+
+The arc is anti-aliased analytically, so the edge fades smoothly instead of stair-stepping, and the two backends agree to within one 8-bit alpha step.
+
+The radius is **clamped** to half of the smaller image dimension, so the four corner blocks can never overlap. A radius of `0` is a no-op. A negative radius throws `\InvalidArgumentException`, as does a malformed colour.
+
+> **Which mode to use.** Use the default (transparent) mode for PNG, WebP and AVIF output. Use the fill mode for **JPEG**, because JPEG has no alpha channel: without a fill, GD shows the raw pixels in the cut-out area and Imagick shows black. The fill mode is also the way to get rounded corners out of **GD's GIF path**, because GD re-quantises a true-colour image back to a palette and drops the transparency along the way.
 
 ### Text Overlay
 
@@ -981,6 +1010,18 @@ $thumb->resize(400, 300)->save('photo-small.jpg');
     ->resize(400, 0)
     ->border(6, '#000000')
     ->save('framed.jpg');
+
+// Round the corners (transparent — best for PNG / WebP / AVIF)
+(new PHPThumb\GD('photo.jpg'))
+    ->resize(400, 0)
+    ->roundedCorners(30)
+    ->save('rounded.png', 'PNG');
+
+// Round the corners with an opaque fill (best for JPEG)
+(new PHPThumb\GD('photo.jpg'))
+    ->resize(400, 0)
+    ->roundedCorners(30, '#FFFFFF')
+    ->save('rounded.jpg', 'JPEG');
 
 // Brighten + add a watermark-style text caption
 (new PHPThumb\GD('photo.jpg'))
