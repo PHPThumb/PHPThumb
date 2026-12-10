@@ -52,6 +52,7 @@ PHPThumb 2.5 is a **feature expansion** release — every manipulation method st
 | `sharpen()` | Unsharp-mask style sharpening |
 | `border()` | Add a solid-color frame of any thickness |
 | `roundedCorners()` | Cut the four corners with an anti-aliased arc — transparent by default, or filled with a solid colour |
+| **Vignette plugin** | Darken the edges of the image with a smooth analytic falloff — identical pixels on both backends, alpha untouched |
 | `text()` | Render text with font (auto-resolved via fontconfig), color, size, shadow, stroke, background, multi-line alignment, and 9-grid positioning |
 | **Advanced filter wrappers** | `grayscale()`, `brightness()`, `contrast()`, `blur()`, `pixelate()`, `edgeDetect()`, `emboss()`, `smooth()` — chainable convenience wrappers around the platform-native filter call |
 | **Quality presets** | `setQualityPreset('off' \| 'max' \| 'high' \| 'medium' \| 'low')` — one call sets a perceptually comparable quality tier across JPEG, WebP, AVIF and JXL |
@@ -96,6 +97,7 @@ All new methods are available on **both** backends. See the dedicated sections b
 - **Text overlay / captioning** — Render text with font (auto-resolved via fontconfig on Linux/macOS), color, size, multi-line alignment (`align`), per-line spacing (`lineHeight`), shadow, stroke, and background pill
 - **Border / frame** — Solid-color border around the image
 - **Rounded corners** — Anti-aliased corner arcs, transparent by default or filled with a solid colour
+- **Vignette** — Soft analytic darkening toward the edges of the image (bundled plugin; the alpha channel is left untouched)
 
 ### Output quality control
 
@@ -104,7 +106,7 @@ All new methods are available on **both** backends. See the dedicated sections b
 
 ### Extensibility & integration
 
-- **Plugin system** — Extend the library with custom manipulations (Reflection, Trim, Watermark included). Plugins transparently dispatch to the correct backend.
+- **Plugin system** — Extend the library with custom manipulations (Reflection, Trim, Vignette, Watermark included). Plugins transparently dispatch to the correct backend.
 - **Modern PHP 8.2+** — Strict types, enums where appropriate, modern syntax
 - **Composer-ready** — PSR-4 autoloading and Composer integration out of the box
 
@@ -219,6 +221,7 @@ Both backends implement the same `PHPThumb\PHPThumb` abstract API. They differ i
 | Text rendering | TTF via `imagettftext()` with fontconfig auto-resolution; built-in fonts as fallback. Renders ~25–35% larger than Imagick at the same `size` on Linux. | `ImagickDraw` with TTF and built-in font support. Smaller at the same `size` than GD. |
 | PNG alpha through `border()` | Preserved | Lost — the frame is composited onto an opaque canvas |
 | Rounded-corner transparency in GIF output | Lost — GD re-quantises a true-colour image back to a palette | Preserved |
+| Vignette output | Identical to Imagick — both run the same analytic falloff | Identical to GD — both run the same analytic falloff |
 | Plugin output | Single-pass GD ops | Compositing with full alpha support |
 | Instance type after a manipulation | `PHPThumb\GD` | `PHPThumb\Imagick` |
 
@@ -798,6 +801,37 @@ $thumb->show();
 
 > **Backend difference — the mirror.** The GD branch flips with `imageflip(IMG_FLIP_VERTICAL)`. The Imagick branch rotates 180° and then flops horizontally, which is the canonical Imagick equivalent of a vertical flip.
 
+#### `PHPThumb\Plugins\Vignette`
+Darkens the edges of the image with a soft, analytic falloff.
+
+```php
+$thumb = new PHPThumb\GD('photo.jpg', [], [
+    new PHPThumb\Plugins\Vignette(
+        amount: 60,            // 0-100: how dark the corners get
+        radius: 50,            // 0-100: the size of the untouched centre
+        color:  '#000000',     // the colour the edges fade toward
+        shape:  'ellipse'      // 'ellipse' follows the frame, 'circle' does not
+    )
+]);
+
+$thumb->resize(800, 0)->show();
+```
+
+**Parameters:**
+
+| Parameter | Default | Meaning |
+|-----------|---------|---------|
+| `amount` | 60 | How strongly the corners are darkened, 0–100. `0` is a no-op; `100` blends the corners all the way to the target colour. |
+| `radius` | 50 | The radius of the untouched centre, 0–100. It is a percentage of the half-width and half-height of the image — **not** a number of pixels. `0` starts the falloff at the centre, `100` darkens only the four corners. |
+| `color` | `'#000000'` | The colour the periphery fades toward. A hex string (`#000000`, `000`, `0x000000`) or an `[r, g, b]` array. |
+| `shape` | `'ellipse'` | `ellipse` follows the frame of the image, so a wide image gets a wide vignette. `circle` keeps the falloff circular, centred on the image. |
+
+> **The alpha channel is never touched.** The vignette only blends the colour channels, so a transparent PNG keeps its transparency — including the corners cut by `roundedCorners()`. Fully transparent pixels are skipped altogether, leaving the colour underneath them intact.
+
+> **The falloff is analytic, not sampled.** Each pixel is evaluated from its distance to the centre and a smoothstep curve, so there is no banding and no visible edge where the falloff starts. Both backends run the same arithmetic on 8-bit values, which is why they produce **exactly the same pixels** — not merely similar ones.
+
+> **The plugin runs at output time**, so the falloff is calculated from the dimensions of the image that is actually written. A vignette therefore always fits the frame, whatever the source was scaled to.
+
 ### Writing Custom Plugins
 
 Implement `PHPThumb\PluginInterface`:
@@ -1022,6 +1056,12 @@ $thumb->resize(400, 300)->save('photo-small.jpg');
     ->resize(400, 0)
     ->roundedCorners(30, '#FFFFFF')
     ->save('rounded.jpg', 'JPEG');
+
+// Vignette: darken the edges (plugin — applied when the image is written)
+$thumb = new PHPThumb\GD('photo.jpg', [], [
+    new PHPThumb\Plugins\Vignette(amount: 60, radius: 50),
+]);
+$thumb->resize(400, 0)->save('vignetted.jpg');
 
 // Brighten + add a watermark-style text caption
 (new PHPThumb\GD('photo.jpg'))
